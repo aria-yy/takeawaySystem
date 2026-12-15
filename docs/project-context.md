@@ -12,7 +12,7 @@
 | 设计约束 | **必须纯面向对象（类封装）**，调度引擎与业务实体以类承载 |
 | 数据库 | **PostgreSQL** |
 
-前端 UI：**React 19+ + Meta Astryx**，主题 **Stone**（见 [UI 风格与规范](ui-style-guide.md)；演示骨架 `frontend/`）。部署方式等未锁定项保持待定。
+前端 UI：**React 19+ + Meta Astryx**；主题待确认（首屏可切换 Butter / Matcha / Y2K / Stone，默认演示 Butter；见 [UI 风格与规范](ui-style-guide.md)、`frontend/`）。部署方式等未锁定项保持待定。
 
 ## 智能体主叙事（考核）
 

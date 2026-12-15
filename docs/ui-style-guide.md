@@ -25,23 +25,24 @@
 
 | 项 | 决策 |
 | --- | --- |
-| **主题包** | `@astryxdesign/theme-stone`（**Stone**） |
+| **主题包（待确认）** | 首屏可切换对比：**Butter / Matcha / Y2K / Stone**（默认演示 **Butter**，因 Stone 灰白反馈不佳） |
 | **版本对齐** | 与 `@astryxdesign/core` 同版本（当前演示为 `0.7.25`） |
-| **色模式** | 业务端：`mode="system"` 或默认浅色；**调度大屏：强制 `mode="dark"`** |
-| **轻定制** | 首期直接用现成 Stone；后续可用 `defineTheme({ extends: stoneTheme, … })` 微调强调色（见 §8），**不要** `theme eject` |
+| **色模式** | 业务端浅色；**调度大屏：强制 `mode="dark"`** |
+| **轻定制** | 选定主题后再 `defineTheme({ extends })`；**不要** `theme eject` |
+| **官网对照** | [Sandbox Themes](https://astryx.atmeta.com/sandbox/themes/) · [Butter palette](https://astryx.atmeta.com/sandbox/pages/butter-palette/) · [Y2K palette](https://astryx.atmeta.com/sandbox/pages/y2k-palette/) |
 
-**为何选 Stone（对比其它现成主题）**
+**方案速览（请用户拍板其一）**
 
-| 主题 | 结论 |
-| --- | --- |
-| **Stone** | ✅ 明暗双模式；暖石 / 板岩中性；Montserrat + Figtree；适合后台与大屏壳层 |
-| Matcha | 偏餐饮绿，但浅色 body 近 `#F0F0E0`，易撞「奶油底」默认审美 |
-| Chocolate / Butter | 暖米色 + 衬线/装饰感过强，易撞 AI 默认「奶油衬线」 |
-| Gothic | 仅暗色，业务端浅色表单不适合作为全站默认 |
-| Y2K | 过玩，不适合调度运营叙事 |
-| Neutral | 可用，但辨识度低于 Stone |
+| 主题 | 观感 | 适合度备注 |
+| --- | --- | --- |
+| **Butter** | 金黄油底 + **高饱和蓝**强调；Sarina / Outfit | 饱和度高、精神；偏消费感但仍清晰可读 |
+| **Matcha** | 抹茶绿有机色板；DM Sans / Playwrite | 餐饮联想强；浅底偏暖绿，非灰白 |
+| **Y2K** | 高饱和流行色 + 跳色；Poppins / Crimson Text | 最跳；是否过玩需路演语境判断 |
+| **Stone** | 暖石板灰；Montserrat / Figtree | 冷静运营感；已反馈「灰白、背景虚」 |
+| Gothic | 仅暗色大气 | 可作大屏专用，不宜作全站浅色默认 |
+| Chocolate | 暖棕 + 衬线标题 | 易撞奶油衬线默认审美，首轮未放入切换器 |
 
-安装与接线见 [Astryx 使用指南](astryx-usage.md)；演示仓已执行 `theme add stone`。
+安装与接线见 [Astryx 使用指南](astryx-usage.md)；`frontend/` 已 `theme add` butter / matcha / y2k / stone。
 
 ---
 

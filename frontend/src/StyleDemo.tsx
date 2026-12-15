@@ -20,7 +20,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from '@astryxdesign/core/SegmentedControl'
-import { themes, defaultThemeSlug } from './astryx-themes'
+import { themes, type ThemeSlug } from './astryx-themes'
 
 type Surface = 'ops' | 'dispatch'
 type Strategy = 'genetic' | 'rules' | 'greedy'
@@ -88,11 +88,13 @@ function Kpi({
 }
 
 type StyleDemoProps = {
+  themeSlug: ThemeSlug
   initialSurface?: Surface
   onBackHome: () => void
 }
 
 export function StyleDemo({
+  themeSlug,
   initialSurface = 'ops',
   onBackHome,
 }: StyleDemoProps) {
@@ -102,7 +104,7 @@ export function StyleDemo({
 
   return (
     <Theme
-      theme={themes[defaultThemeSlug]}
+      theme={themes[themeSlug]}
       mode={isDispatch ? 'dark' : 'light'}
     >
       <AppShell
