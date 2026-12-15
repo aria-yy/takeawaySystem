@@ -1,13 +1,14 @@
-# 蜂驰 · 前端风格演示
+# Takeaway · 调度工作台
 
-React 19 + Vite + Meta Astryx（`@astryxdesign/theme-stone`）。
+Node 22.13+、React 19、Vite、Meta Astryx（`@astryxdesign/theme-butter`）。
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-- 默认打开 Stone 浅色**首屏**（品牌「蜂驰」+ 主/次 CTA）
-- CTA 进入订单台（浅色）或调度大屏（暗色）壳层预览
-- **不是**完整业务实现；规范见仓库根目录 `docs/ui-style-guide.md`
-- CLI：`npm run astryx -- component Button`
+打开终端显示的地址，搜索「小满」或选择骑手标记查看对应订单，点击「路线回放」观察配送过程。按 Esc 退出大屏。
+
+场景使用 `src/scenario.ts` 中的固定样例和 `public/jiangwan.svg` 示意底图，不请求后端。回放只改变地图位置，不会实际派单。详见[界面规范](../docs/ui-style-guide.md)。
+
+检查：`npm run lint`、`npm run build`、`npm run astryx -- doctor --built src`。

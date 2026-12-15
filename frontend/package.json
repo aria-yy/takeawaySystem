@@ -13,10 +13,9 @@
   "dependencies": {
     "@astryxdesign/core": "^0.7.25",
     "@astryxdesign/theme-butter": "^0.7.25",
-    "@astryxdesign/theme-matcha": "^0.7.25",
-    "@astryxdesign/theme-stone": "^0.7.25",
-    "@astryxdesign/theme-y2k": "^0.7.25",
+    "@fontsource-variable/noto-sans-sc": "^5.3.2",
     "@stylexjs/stylex": "^0.19.2",
+    "lucide-react": "^1.92.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

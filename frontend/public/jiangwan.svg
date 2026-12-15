@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 800" preserveAspectRatio="none">
+  <defs>
+    <!-- Fine footprints and service roads below the hand-drawn arterial network. -->
+    <pattern id="blocks" width="183" height="143" patternUnits="userSpaceOnUse" patternTransform="rotate(10)">
+      <rect width="183" height="143" fill="#eef1f5"/>
+      <path fill="#e0e6ed" d="M6 6h36v12H16v18H6zM26 25h16v11H26zM50 6h13v29H50zM70 6h30v12H70zM70 24h30v11H70zM115 6h16v29h-16zM136 6h39v29h-11V16h-28zM135 22h22v13h-22zM6 49h28v18H6zM6 72h28v8H6zM44 48h18v33H44zM69 48h31v11H80v21H69zM89 65h11v15H89zM117 47h55v13h-55zM117 68h19v29h-19zM145 68h27v29h-27zM7 91h17v43H7zM31 91h13v43H31zM54 91h46v13H54zM54 111h17v23H54zM78 111h22v23H78zM117 110h57v9h-57zM117 125h42v9h-42z"/>
+      <path d="M0 0H183V143H0V0M108 0V143M0 42H183M0 86H108M108 103H183M39 42V86" fill="none" stroke="white" stroke-width="4"/>
+    </pattern>
+    <pattern id="trees" width="39" height="35" patternUnits="userSpaceOnUse">
+      <circle cx="9" cy="8" r="5" fill="#8cd4a9"/><circle cx="29" cy="24" r="4" fill="#96ddb5"/>
+    </pattern>
+    <path id="parks" d="M-20 132L59 150 42 223 116 238 82 319-30 307ZM405 -20L545 -12 523 73 502 107 382 95ZM696 155Q712 92 787 89L843 38 873 53 843 196 712 183ZM426 227L540 235 518 332 385 359 394 303ZM652 329L783 296 765 384 696 386ZM-20 581L93 577 102 655 32 738 -20 707ZM389 546L549 523 597 594 522 629 383 644ZM670 685L744 630 823 660 872 825H636ZM912 302L1010 265 1010 406 890 424Z"/>
+    <path id="river" d="M-30 386C83 397 90 502 208 484S375 446 476 434 579 463 680 429 772 397 845 455 957 502 1030 467"/>
+    <path id="avenues" d="M-20 177L161 187 391 208 551 222 754 244 1010 270M-10 600L235 554 326 536 570 500Q711 468 783 511T1030 580M-25 454L280 400 354 383 524 344 702 302 833 272 1010 218M34 -10L161 187 146 276 117 437 88 589 134 810M445 -20L391 208 354 383 326 536 263 830M886 -20L833 272 813 406 793 511 775 598 940 814M543 -20L551 222 524 344 570 500 630 600 681 830"/>
+    <path id="local" d="M-20 83L369 124 391 208M-10 248L146 276 374 291M-10 328L131 348 354 383M23 14L191 67 265 56 425 71M222 -10L200 191 171 315 157 425M327 -10L283 198 249 394M63 448L78 338 104 178M-10 682L300 653 462 636 630 600 775 598 1010 650M12 782L283 736 448 670 660 733 825 662 1000 779M178 570L211 800M392 527L368 810M478 510L515 809M551 126L652 169 851 201M584 -10L579 118 637 232 619 320M699 -10L661 164M800 -10L742 133 718 240 702 302 691 410M875 79L1010 145M948 -10L903 367 1000 348M516 349L593 414 780 355M406 401L451 360M833 273L1005 311M855 534L1000 516M721 803L762 597M871 551L1000 727M591 546L766 541M-20 537L222 504"/>
+    <path id="express" d="M-20 727Q142 682 218 609T365 549C507 567 555 724 739 709S853 562 900 417 951 131 1030 109"/>
+  </defs>
+  <rect width="1000" height="800" fill="url(#blocks)"/>
+  <path d="M-20 460L-20 318 161 347 374 299 355 385ZM818 393L847 198 1020 213V455ZM516 490L616 509 660 789 507 720Z" fill="url(#blocks)" transform="rotate(-20 500 400)"/>
+  <use href="#parks" fill="#b3e8c7"/><use href="#parks" fill="url(#trees)" opacity=".7"/>
+  <path d="M0 148Q56 210 14 295M405 239L479 289 420 351M449 63Q476 9 534 47M706 157L789 126 853 169M389 564Q487 619 521 534M752 660L674 780M927 309L970 399" fill="none" stroke="#e8fff0" stroke-width="4"/>
+  <path d="M443 275Q466 234 500 261T480 305Q406 341 443 275M79 63C111 7 140 54 164 39S191 116 117 108Q67 114 79 63M659 772Q767 754 749 713T807 688L839 810H666Z" fill="#86d2fa"/>
+  <g fill="none" stroke-linejoin="round">
+    <use href="#local" stroke="white" stroke-width="7"/>
+    <use href="#river" stroke="#b0e6bf" stroke-width="83"/>
+    <use href="#river" stroke="#def4ef" stroke-width="62"/>
+    <use href="#river" stroke="#83cefb" stroke-width="57"/>
+    <path d="M205 484Q271 451 317 462Q248 486 205 484M830 446Q882 465 893 485Q865 478 830 446" fill="#b3e8c7"/>
+    <use href="#avenues" stroke="#d4dde6" stroke-width="16"/>
+    <use href="#avenues" stroke="white" stroke-width="13"/>
+    <use href="#express" stroke="white" stroke-width="17"/>
+    <use href="#express" stroke="#ffd785" stroke-width="11"/>
+    <use href="#express" stroke="#fff6df" stroke-width="2"/>
+    <path d="M853 517C856 455 930 486 884 528S832 578 801 566M290 590C322 562 300 522 279 552S330 593 369 554" stroke="white" stroke-width="7"/>
+    <path d="M853 517C856 455 930 486 884 528S832 578 801 566M290 590C322 562 300 522 279 552S330 593 369 554" stroke="#ffd785" stroke-width="4"/>
+  </g>
+</svg>

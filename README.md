@@ -1,10 +1,10 @@
-# 蜂驰 · 外卖骑手智能调度（takeawaySystem）
+# Takeaway · 外卖骑手智能调度
 
 权威本机路径意向：`D:\takeaway_system`。
 
 ## 文档
 
-- [UI 风格与规范（Astryx / Stone）](docs/ui-style-guide.md)
+- [调度工作台界面规范](docs/ui-style-guide.md)
 - [Astryx 使用指南](docs/astryx-usage.md)
 - [功能模块清单](docs/feature-modules.md)
 - [项目上下文](docs/project-context.md)
@@ -13,13 +13,11 @@
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-- React 19 + Vite + `@astryxdesign/core` + `@astryxdesign/theme-stone`
-- 默认首屏：品牌「蜂驰」+ CTA（调度大屏 / 订单台）；壳层预览可从 CTA 进入
-- **不含完整业务功能**
+首屏直接进入调度地图。选择订单或骑手可查看取送点并回放配送路线，也可进入大屏模式。数据为本地仿真样例，未接入调度引擎或真实地图服务。
 
 ## 后端（已定，待实现）
 
