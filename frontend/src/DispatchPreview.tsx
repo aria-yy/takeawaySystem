@@ -7,7 +7,7 @@ function CityStreetMap() {
     <svg
       className="fengchi-city-map"
       viewBox="0 0 640 480"
-      preserveAspectRatio="xMidYMid meet"
+      preserveAspectRatio="xMidYMid slice"
       aria-hidden="true"
     >
       <defs>
@@ -62,7 +62,7 @@ function CityStreetMap() {
         <path d="M345 30 V450" />
       </g>
 
-      <text x="230" y="148" className="fengchi-map-label">
+      <text x="360" y="148" className="fengchi-map-label">
         中环路
       </text>
       <text x="210" y="286" className="fengchi-map-label">
