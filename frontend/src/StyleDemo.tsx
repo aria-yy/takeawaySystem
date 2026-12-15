@@ -35,7 +35,7 @@ type DemoOrder = {
 const DEMO_ORDERS: DemoOrder[] = [
   { id: 'O-1001', merchant: '石板面馆', status: '待派', etaMin: 28 },
   { id: 'O-1002', merchant: '蜂巢简餐', status: '临近超时', etaMin: 8 },
-  { id: 'O-1003', merchant: '网格咖啡', status: '配送中', etaMin: 15 },
+  { id: 'O-1003', merchant: '东门咖啡', status: '配送中', etaMin: 15 },
 ]
 
 const STRATEGY_LABEL: Record<Strategy, string> = {

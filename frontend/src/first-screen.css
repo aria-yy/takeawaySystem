@@ -171,115 +171,130 @@
 .fengchi-preview-map {
   position: relative;
   overflow: hidden;
-  background:
-    radial-gradient(
-      280px 200px at 35% 40%,
-      color-mix(in srgb, var(--color-accent) 18%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      240px 180px at 72% 62%,
-      color-mix(in srgb, var(--color-success) 16%, transparent),
-      transparent 70%
-    ),
-    var(--color-background-muted);
+  background: var(--color-background-muted);
+  min-height: 280px;
+  display: flex;
+  align-items: stretch;
 }
 
-.fengchi-preview-glow {
-  position: absolute;
-  border-radius: 999px;
-  filter: blur(2px);
+.fengchi-city-map {
+  width: 100%;
+  height: 100%;
+  min-height: 280px;
+  display: block;
 }
 
-.fengchi-preview-glow-a {
-  width: 42%;
-  height: 36%;
-  left: 12%;
-  top: 22%;
-  background: color-mix(in srgb, var(--color-data-categorical-blue, var(--color-accent)) 22%, transparent);
+.fengchi-map-ground {
+  fill: color-mix(in srgb, var(--color-background-muted) 55%, #d8e0d4);
 }
 
-.fengchi-preview-glow-b {
-  width: 34%;
-  height: 30%;
-  right: 10%;
-  bottom: 18%;
-  background: color-mix(in srgb, var(--color-data-categorical-green, var(--color-success)) 20%, transparent);
+.fengchi-map-park {
+  fill: color-mix(in srgb, var(--color-success) 35%, #b7d9a8);
+  opacity: 0.85;
 }
 
-.fengchi-preview-path {
-  position: absolute;
-  height: 6px;
-  border-radius: 999px;
-  transform-origin: left center;
+.fengchi-map-water {
+  fill: color-mix(in srgb, var(--color-data-categorical-blue, #5b9fd4) 40%, #a8cce8);
+  opacity: 0.9;
 }
 
-.fengchi-preview-path-a {
-  left: 18%;
-  top: 42%;
-  width: 52%;
-  background: linear-gradient(
-    90deg,
-    var(--color-data-categorical-blue, var(--color-accent)),
-    color-mix(in srgb, var(--color-data-categorical-blue, var(--color-accent)) 20%, transparent)
-  );
-  transform: rotate(-12deg);
-  animation: fengchi-shimmer 3.2s ease-in-out infinite;
+.fengchi-map-block {
+  fill: color-mix(in srgb, var(--color-background-surface) 70%, #c5c8c0);
+  stroke: color-mix(in srgb, var(--color-text-secondary) 25%, transparent);
+  stroke-width: 1;
 }
 
-.fengchi-preview-path-b {
-  left: 28%;
-  top: 58%;
-  width: 46%;
-  background: linear-gradient(
-    90deg,
-    var(--color-data-categorical-green, var(--color-success)),
-    color-mix(in srgb, var(--color-data-categorical-green, var(--color-success)) 15%, transparent)
-  );
-  transform: rotate(8deg);
-  animation: fengchi-shimmer 3.8s ease-in-out 0.4s infinite;
+.fengchi-map-block.alt {
+  fill: color-mix(in srgb, var(--color-background-card, var(--color-background-surface)) 65%, #b9bfb4);
 }
 
-.fengchi-preview-pin {
-  position: absolute;
-  width: 16px;
-  height: 16px;
-  border-radius: 999px;
-  border: 3px solid var(--color-background-surface);
-  box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 28%, transparent);
+.fengchi-map-streets path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--color-background-surface) 40%, #f2f2ee);
+  stroke-width: 22;
+  stroke-linecap: square;
 }
 
-.fengchi-preview-pin-a {
-  left: 22%;
-  top: 36%;
-  background: var(--color-data-categorical-green, var(--color-success));
-  color: var(--color-data-categorical-green, var(--color-success));
+.fengchi-map-lanes path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--color-text-secondary) 35%, transparent);
+  stroke-width: 1.25;
+  stroke-dasharray: 6 8;
+  stroke-linecap: butt;
 }
 
-.fengchi-preview-pin-b {
-  left: 58%;
-  top: 48%;
-  background: var(--color-data-categorical-orange, var(--color-warning));
-  color: var(--color-data-categorical-orange, var(--color-warning));
+.fengchi-map-label {
+  fill: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
 }
 
-.fengchi-preview-pin-c {
-  right: 16%;
-  top: 28%;
-  background: var(--color-data-categorical-green, var(--color-success));
-  color: var(--color-data-categorical-green, var(--color-success));
+.fengchi-map-route {
+  stroke: var(--color-data-categorical-blue, #2563eb);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 14 10;
+  animation: fengchi-dash 12s linear infinite;
 }
 
-.fengchi-preview-rider {
-  position: absolute;
-  left: 40%;
-  top: 44%;
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--color-data-categorical-blue, var(--color-accent));
-  border: 3px solid var(--color-background-surface);
-  animation: fengchi-pulse 2.6s ease-in-out infinite;
+.fengchi-route-arrow {
+  fill: var(--color-data-categorical-blue, #2563eb);
+}
+
+.fengchi-map-pin.merchant {
+  fill: var(--color-data-categorical-green, #16a34a);
+}
+
+.fengchi-map-pin.customer {
+  fill: var(--color-data-categorical-orange, #ea580c);
+}
+
+.fengchi-map-pin-hole {
+  fill: var(--color-background-surface);
+}
+
+.fengchi-map-tag-bg {
+  fill: var(--color-background-surface);
+  stroke: var(--color-border);
+  stroke-width: 1;
+}
+
+.fengchi-map-tag {
+  fill: var(--color-text-primary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.fengchi-map-rider-halo {
+  fill: color-mix(in srgb, var(--color-data-categorical-blue, #2563eb) 28%, transparent);
+  animation: fengchi-pulse 2.4s ease-in-out infinite;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+
+.fengchi-map-rider-core {
+  fill: var(--color-data-categorical-blue, #2563eb);
+  stroke: var(--color-background-surface);
+  stroke-width: 2.5;
+}
+
+.fengchi-map-compass {
+  fill: var(--color-background-surface);
+  stroke: var(--color-border-emphasized);
+  stroke-width: 1.5;
+}
+
+.fengchi-map-compass-n {
+  fill: var(--color-error);
+}
+
+.fengchi-map-compass-label {
+  fill: var(--color-text-secondary);
+  font-size: 9px;
+  font-weight: 700;
 }
 
 .fengchi-preview-rail {
@@ -289,6 +304,49 @@
   padding: 0.85rem;
   border-inline-start: 1px solid var(--color-border);
   background: var(--color-background-surface);
+}
+
+.fengchi-preview-rail-head {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+  letter-spacing: 0.04em;
+  margin-bottom: 0.15rem;
+}
+
+.fengchi-preview-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem 0.75rem;
+  margin-top: auto;
+  padding-top: 0.5rem;
+  font-size: 0.72rem;
+  color: var(--color-text-secondary);
+}
+
+.fengchi-preview-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.fengchi-preview-legend .lg {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.fengchi-preview-legend .lg.merchant {
+  background: var(--color-data-categorical-green, #16a34a);
+}
+
+.fengchi-preview-legend .lg.rider {
+  background: var(--color-data-categorical-blue, #2563eb);
+}
+
+.fengchi-preview-legend .lg.customer {
+  background: var(--color-data-categorical-orange, #ea580c);
 }
 
 .fengchi-preview-row {
@@ -355,22 +413,17 @@
   }
 }
 
-@keyframes fengchi-shimmer {
-  0%,
-  100% {
-    opacity: 0.55;
-  }
-  50% {
-    opacity: 1;
+@keyframes fengchi-dash {
+  to {
+    stroke-dashoffset: -240;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .fengchi-first-copy,
   .fengchi-preview,
-  .fengchi-preview-path-a,
-  .fengchi-preview-path-b,
-  .fengchi-preview-rider {
+  .fengchi-map-route,
+  .fengchi-map-rider-halo {
     animation: none;
   }
 }
