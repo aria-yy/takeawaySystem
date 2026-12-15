@@ -25,5 +25,5 @@
 - [功能模块清单](feature-modules.md)
 - [智能体说明](agent-explanation.md)
 - [Astryx 使用指南](astryx-usage.md)
-- [UI 风格与规范](ui-style-guide.md)（主题：**Stone**）
+- [UI 风格与规范](ui-style-guide.md)（主题待确认：Butter / Matcha / Y2K / Stone）
 - 上传：`uploads/选题立项书.md`
