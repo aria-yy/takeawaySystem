@@ -75,20 +75,20 @@ function CityStreetMap() {
       {/* Route: 商家 → 沿街 → 顾客；终点略早于针脚，露出箭头 */}
       <path
         className="fengchi-map-route"
-        d="M120 120 L120 155 L260 155 L260 295 L430 295 L430 348"
+        d="M210 120 L210 155 L280 155 L280 295 L430 295 L430 348"
         fill="none"
         markerEnd="url(#arrow)"
       />
 
-      <g transform="translate(120 100)" filter="url(#pinShadow)">
+      <g transform="translate(210 100)" filter="url(#pinShadow)">
         <path
           d="M0 -22 C10 -22 18 -12 18 0 C18 10 0 24 0 24 C0 24 -18 10 -18 0 C-18 -12 -10 -22 0 -22 Z"
           className="fengchi-map-pin merchant"
         />
         <circle cy="-6" r="5" className="fengchi-map-pin-hole" />
       </g>
-      <rect x="78" y="48" width="44" height="17" rx="4" className="fengchi-map-tag-bg" />
-      <text x="100" y="60" textAnchor="middle" className="fengchi-map-tag">
+      <rect x="188" y="48" width="44" height="17" rx="4" className="fengchi-map-tag-bg" />
+      <text x="210" y="60" textAnchor="middle" className="fengchi-map-tag">
         商家
       </text>
 
