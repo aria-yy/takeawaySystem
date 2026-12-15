@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Theme } from '@astryxdesign/core/theme'
 import { Heading } from '@astryxdesign/core/Heading'
 import { HStack } from '@astryxdesign/core/HStack'
@@ -113,6 +113,8 @@ export default function App() {
   const [loadError, setLoadError] = useState('')
   const [loading, setLoading] = useState(mode === 'api')
   const [busy, setBusy] = useState(false)
+  const modeRef = useRef(mode)
+  modeRef.current = mode
 
   const dispatchable = book.filter(order => order.stage !== '待接单')
   const matches = dispatchable.filter(order =>
@@ -128,6 +130,8 @@ export default function App() {
         apiClient.listMerchants(),
         apiClient.listRiders(),
       ])
+      // 切换到仿真后，忽略仍在飞行中的 API 响应，避免覆盖本地样例。
+      if (modeRef.current !== 'api') return
       const mapped = mapApiOrders(orders)
       setBook(mapped)
       setShopPlaces(merchants.map(merchant => ({
@@ -146,13 +150,14 @@ export default function App() {
         return merchants[0]?.name ?? current
       })
     } catch (error) {
+      if (modeRef.current !== 'api') return
       const message = error instanceof ApiError
         ? error.detail
         : '无法连接 API。请确认 Docker Compose 已启动，或切换到仿真模式。'
       setLoadError(message)
       if (!silent) setBook([])
     } finally {
-      if (!silent) setLoading(false)
+      if (modeRef.current === 'api' && !silent) setLoading(false)
     }
   }, [])
 
@@ -225,10 +230,17 @@ export default function App() {
     }
     setBusy(true)
     try {
-      const today = new Date()
       const [hour, minute] = draft.due.split(':').map(Number)
-      const dueAt = new Date(today)
-      dueAt.setHours(hour || 13, minute || 0, 0, 0)
+      // 与 mapper / 后端展示一致：按 Asia/Shanghai 墙钟写入送达要求。
+      const day = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Shanghai',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date())
+      const hh = String(Number.isFinite(hour) ? hour : 13).padStart(2, '0')
+      const mm = String(Number.isFinite(minute) ? minute : 0).padStart(2, '0')
+      const dueAt = new Date(`${day}T${hh}:${mm}:00+08:00`)
       const created = await apiClient.createOrder({
         merchant_id: draft.merchantId,
         items_summary: draft.item,
@@ -241,9 +253,9 @@ export default function App() {
         dropoff_y: draft.drop[1],
         route_points: [draft.point, draft.drop],
       })
+      if (modeRef.current !== 'api') return undefined
       await refreshApi(true)
-      const mapped = mapApiOrders([created])[0]
-      return mapped
+      return mapApiOrders([created])[0]
     } finally {
       setBusy(false)
     }
@@ -258,7 +270,11 @@ export default function App() {
     setBusy(true)
     try {
       await apiClient.acceptOrder(id, prep)
+      if (modeRef.current !== 'api') return
       await refreshApi(true)
+    } catch (error) {
+      if (modeRef.current !== 'api') return
+      setLoadError(error instanceof ApiError ? error.detail : '接单失败')
     } finally {
       setBusy(false)
     }
