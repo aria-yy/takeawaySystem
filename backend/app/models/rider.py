@@ -20,7 +20,12 @@ class Rider(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[RiderStatus] = mapped_column(
-        Enum(RiderStatus, name="rider_status", native_enum=False),
+        Enum(
+            RiderStatus,
+            name="rider_status",
+            native_enum=False,
+            values_callable=lambda enum_cls: [item.value for item in enum_cls],
+        ),
         nullable=False,
         default=RiderStatus.IDLE,
     )

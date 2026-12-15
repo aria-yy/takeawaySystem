@@ -39,7 +39,7 @@ docker compose down
 
 ## 前端（本机 npm，不进 Compose 默认栈）
 
-前端日常仍用 Vite 开发服务器；Compose 默认只起 **db + api**。生产可用 `deploy/nginx.conf.example` 托管 `frontend/dist` 并反代 `/api`。
+前端日常仍用 Vite 开发服务器；Compose 默认只起 **db + api**。生产可先 `cp deploy/nginx.conf.example deploy/nginx.conf`，再按 `docker-compose.yml` 内注释启用 `web` 服务托管 `frontend/dist` 并反代 `/api`。
 
 ```bash
 cd frontend

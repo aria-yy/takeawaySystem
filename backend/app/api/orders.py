@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import DatabaseManager
 from app.models.enums import OrderStatus
 from app.schemas.order import OrderCreate, OrderRead, OrderUpdate
-from app.services.order_service import OrderService
+from app.services.order_service import DuplicateOrderNoError, OrderService
 
 
 class OrderRouter:
@@ -72,7 +72,14 @@ class OrderRouter:
 
     def create_order(self, session: Session, payload: OrderCreate) -> OrderRead:
         service = OrderService(session)
-        return OrderRead.model_validate(service.create_order(payload))
+        try:
+            order = service.create_order(payload)
+        except DuplicateOrderNoError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from exc
+        return OrderRead.model_validate(order)
 
     def get_order(self, session: Session, order_id: int) -> OrderRead:
         service = OrderService(session)

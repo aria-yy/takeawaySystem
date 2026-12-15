@@ -41,10 +41,11 @@ class TakeawayApplication:
             version=settings.app_version,
             lifespan=lifespan,
         )
+        # 骨架阶段开放 CORS；通配源不能与 credentials 同时开启（浏览器会拒）。
         app.add_middleware(
             CORSMiddleware,
             allow_origins=["*"],
-            allow_credentials=True,
+            allow_credentials=False,
             allow_methods=["*"],
             allow_headers=["*"],
         )

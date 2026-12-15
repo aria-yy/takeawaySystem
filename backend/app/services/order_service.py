@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.enums import OrderStatus
 from app.models.order import Order
 from app.schemas.order import OrderCreate, OrderUpdate
+
+
+class DuplicateOrderNoError(ValueError):
+    """订单号已存在。"""
 
 
 class OrderService:
@@ -38,7 +43,16 @@ class OrderService:
             status=OrderStatus.PENDING_ACCEPT,
         )
         self._session.add(order)
-        self._session.commit()
+        try:
+            self._session.commit()
+        except IntegrityError as exc:
+            self._session.rollback()
+            detail = str(exc.orig) if getattr(exc, "orig", None) else str(exc)
+            if "order_no" in detail or "UNIQUE" in detail.upper():
+                raise DuplicateOrderNoError(
+                    f"订单号已存在: {payload.order_no}"
+                ) from exc
+            raise
         self._session.refresh(order)
         return order
 
