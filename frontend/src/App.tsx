@@ -7,24 +7,29 @@ import { TextInput } from '@astryxdesign/core/TextInput'
 import { Table } from '@astryxdesign/core/Table'
 import { Button } from '@astryxdesign/core/Button'
 import {
-  ChevronRight, ClipboardList, Clock3, Map, Maximize, Minimize, Moped, Users,
+  ChevronRight, ClipboardList, Clock3, Map, Maximize, Minimize, Moped, Plus, Scale, Store,
 } from 'lucide-react'
 import { themes, defaultThemeSlug } from './astryx-themes'
 import { DispatchMap } from './DispatchMap'
-import { orders, type Order } from './scenario'
+import { PlaceOrder } from './PlaceOrder'
+import { MerchantDesk } from './MerchantDesk'
+import { RiderDesk } from './RiderDesk'
+import { ExperimentDesk } from './ExperimentDesk'
+import {
+  assignByRules, orders as seedOrders, shops, stageClass, type Order,
+} from './scenario'
 
 const views = [
   { name: '调度地图', icon: Map },
-  { name: '订单列表', icon: ClipboardList },
-  { name: '骑手列表', icon: Users },
+  { name: '订单', icon: ClipboardList },
+  { name: '下单', icon: Plus },
+  { name: '商家', icon: Store },
+  { name: '骑手', icon: Moped },
+  { name: '实验', icon: Scale },
 ] as const
 type View = typeof views[number]['name']
 const filters = ['全部', '配送中', '待派单'] as const
 type Filter = typeof filters[number]
-
-function status(item: Order) {
-  return item.rider ? '配送中' : '待派单'
-}
 
 function QueueRow({ item, selected, onSelect }: {
   item: Order; selected: boolean; onSelect: () => void
@@ -33,7 +38,7 @@ function QueueRow({ item, selected, onSelect }: {
     <button className="queue-row" onClick={onSelect} aria-pressed={selected}>
       <HStack align="center" gap={2}>
         <strong>#{item.id}</strong>
-        <small className={item.rider ? 'en-route' : 'waiting'}>{status(item)}</small>
+        <small className={`stage ${stageClass(item.stage)}`}>{item.stage}</small>
         <time><Clock3 size={14} />{item.due} 前送达</time>
       </HStack>
       <VStack gap={2} className="stops">
@@ -47,24 +52,25 @@ function QueueRow({ item, selected, onSelect }: {
   )
 }
 
-function Directory({ view, onSelect }: { view: View; onSelect: (item: Order) => void }) {
-  const riders = view === '骑手列表'
+function OrderDirectory({ orders, onSelect }: { orders: Order[]; onSelect: (item: Order) => void }) {
   return (
     <VStack gap={5} padding={6} className="directory">
-      <Heading level={1}>{view}</Heading>
+      <Heading level={1}>订单</Heading>
+      <p className="lede">从下单到配送的当前快照。待接单还在商家，不能查看配送路线。</p>
       <Table
-        data={riders ? orders.filter(o => o.rider) : orders}
-        idKey="id" hasHover
+        data={orders} idKey="id" hasHover
         columns={[
-          { key: 'id', header: riders ? '配送骑手' : '订单号',
-            renderCell: item => <strong>{riders ? item.rider : `#${item.id}`}</strong> },
-          { key: 'shop', header: '取餐点' }, { key: 'address', header: '送达点' },
-          { key: 'rider', header: riders ? '在手订单' : '配送骑手',
-            renderCell: item => riders ? `#${item.id}` : item.rider ?? '待派单' },
+          { key: 'id', header: '订单号', renderCell: item => <strong>#{item.id}</strong> },
+          { key: 'item', header: '餐品' },
+          { key: 'shop', header: '商家' },
+          { key: 'address', header: '送达点' },
+          { key: 'stage', header: '状态', renderCell: item =>
+            <small className={`stage ${stageClass(item.stage)}`}>{item.stage}</small> },
+          { key: 'rider', header: '骑手', renderCell: item => item.rider ?? '—' },
           { key: 'due', header: '要求送达' },
-          { key: 'eta', header: '预计送达', renderCell: item => item.eta ?? '—' },
-          { key: 'route', header: '操作', renderCell: item =>
-            <Button label="查看路线" onClick={() => onSelect(item)} /> },
+          { key: 'route', header: '操作', renderCell: item => item.stage === '待接单'
+            ? <Button label="待商家接单" isDisabled />
+            : <Button label="查看路线" onClick={() => onSelect(item)} /> },
         ]}
       />
     </VStack>
@@ -76,11 +82,15 @@ export default function App() {
   const [wide, setWide] = useState(false)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('全部')
-  const [selected, setSelected] = useState(orders[0])
-  const matches = orders.filter(o =>
-    `#${o.id} ${o.shop} ${o.address} ${o.rider ?? ''}`.includes(query.trim()))
-  const visible = matches.filter(o => filter === '全部' || status(o) === filter)
-  const active = visible.includes(selected) ? selected : visible[0]
+  const [book, setBook] = useState(seedOrders)
+  const [selectedId, setSelectedId] = useState(seedOrders[0].id)
+  const [merchantShop, setMerchantShop] = useState(shops[0].name)
+  const [ruleNotes, setRuleNotes] = useState<string[]>([])
+  const dispatchable = book.filter(order => order.stage !== '待接单')
+  const matches = dispatchable.filter(order =>
+    `#${order.id} ${order.shop} ${order.item} ${order.address} ${order.rider ?? ''}`.includes(query.trim()))
+  const visible = matches.filter(order => filter === '全部' || order.stage === filter)
+  const active = visible.find(order => order.id === selectedId) ?? visible[0]
 
   useEffect(() => {
     function escape(event: KeyboardEvent) {
@@ -93,8 +103,9 @@ export default function App() {
   function showRoute(item: Order) {
     setQuery('')
     setFilter('全部')
-    setSelected(item)
+    setSelectedId(item.id)
     setView('调度地图')
+    setWide(false)
   }
 
   return (
@@ -104,7 +115,7 @@ export default function App() {
           <strong className="logo"><img src="/favicon.svg" alt="" />Takeaway</strong>
           {!wide && <nav aria-label="工作区">
             {views.map(({ name, icon: Icon }) => (
-              <button key={name} onClick={() => setView(name)}
+              <button key={name} onClick={() => { setWide(false); setView(name) }}
                 aria-current={name === view ? 'page' : undefined}><Icon size={18} />{name}</button>
             ))}
           </nav>}
@@ -112,42 +123,59 @@ export default function App() {
             <small className="sim">仿真模式</small>
             <Button label={wide ? '退出大屏' : '调度大屏'} variant="primary"
               icon={wide ? <Minimize size={16} /> : <Maximize size={16} />}
-              onClick={() => { showRoute(active ?? selected); setWide(!wide) }} />
+              onClick={() => {
+                if (active) setSelectedId(active.id)
+                setQuery('')
+                setFilter('全部')
+                setView('调度地图')
+                setWide(!wide)
+              }} />
           </HStack>
         </header>
-        {view !== '调度地图' ? <Directory view={view} onSelect={showRoute} /> :
-          <main className="dispatch">
-            {!wide && <aside className="queue">
-              <VStack gap={4} padding={5}>
-                <HStack align="center" gap={2}>
-                  <Heading level={1}>配送订单</Heading>
-                  <strong className="count">{matches.length}</strong>
-                </HStack>
-                <TextInput label="搜索订单" isLabelHidden hasClear startIcon="search"
-                  placeholder="搜索订单号、商家、地址或骑手" value={query} onChange={setQuery}
-                  controlClassName="search" />
-                <HStack className="filters" gap={1} padding={1}>
-                  {filters.map(name => (
-                    <button key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>
-                      {name} {name === '全部' ? matches.length : matches.filter(o => status(o) === name).length}
-                    </button>
-                  ))}
-                </HStack>
-              </VStack>
-              <VStack className="queue-scroll" key={filter + query}>
-                {visible.map(item =>
-                  <QueueRow key={item.id} item={item} selected={item === active}
-                    onSelect={() => setSelected(item)} />
-                )}
-                {!active && <p>没有匹配的订单</p>}
-              </VStack>
-            </aside>}
-            {active ? <DispatchMap key={active.id} order={active} onSelect={showRoute} /> :
-              <VStack className="empty-map" align="center" justify="center" gap={3}>
-                <Heading level={3}>暂无配送路线</Heading>
-                <Button label="清除筛选" onClick={() => showRoute(selected)} />
-              </VStack>}
-          </main>}
+        {view === '订单' && <OrderDirectory orders={book} onSelect={showRoute} />}
+        {view === '下单' && <PlaceOrder orders={book} onPlace={order => setBook([order, ...book])}
+          onMerchant={shop => { setMerchantShop(shop); setView('商家') }} />}
+        {view === '商家' && <MerchantDesk key={merchantShop} orders={book} initialShop={merchantShop}
+          onAccept={(id, prep) => setBook(book.map(order =>
+            order.id === id ? { ...order, stage: '待派单', prep } : order))} />}
+        {view === '骑手' && <RiderDesk orders={book} onRoute={showRoute} />}
+        {view === '实验' && <ExperimentDesk orders={book} notes={ruleNotes} onAssign={() => {
+          const result = assignByRules(book)
+          setBook(result.orders)
+          setRuleNotes(result.notes)
+        }} />}
+        {view === '调度地图' && <main className="dispatch">
+          {!wide && <aside className="queue">
+            <VStack gap={4} padding={5}>
+              <HStack align="center" gap={2}>
+                <Heading level={1}>配送订单</Heading>
+                <strong className="count">{matches.length}</strong>
+              </HStack>
+              <TextInput label="搜索订单" isLabelHidden hasClear startIcon="search"
+                placeholder="搜索订单号、商家、地址或骑手" value={query} onChange={setQuery}
+                controlClassName="search" />
+              <HStack className="filters" gap={1} padding={1}>
+                {filters.map(name => (
+                  <button key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>
+                    {name} {name === '全部' ? matches.length : matches.filter(order => order.stage === name).length}
+                  </button>
+                ))}
+              </HStack>
+            </VStack>
+            <VStack className="queue-scroll" key={filter + query}>
+              {visible.map(item =>
+                <QueueRow key={item.id} item={item} selected={item === active}
+                  onSelect={() => setSelectedId(item.id)} />
+              )}
+              {!active && <p>没有匹配的订单</p>}
+            </VStack>
+          </aside>}
+          {active ? <DispatchMap key={active.id} order={active} fleet={book} onSelect={showRoute} /> :
+            <VStack className="empty-map" align="center" justify="center" gap={3}>
+              <Heading level={3}>暂无配送路线</Heading>
+              <Button label="清除筛选" onClick={() => { setQuery(''); setFilter('全部') }} />
+            </VStack>}
+        </main>}
       </VStack>
     </Theme>
   )

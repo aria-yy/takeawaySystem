@@ -4,7 +4,7 @@ import { Button } from '@astryxdesign/core/Button'
 import {
   Check, Crosshair, House, MapPin, Minus, Moped, Navigation, Pause, Play, Plus, Store,
 } from 'lucide-react'
-import { orders, pointAlong, type Order, type Point } from './scenario'
+import { pointAlong, type Order, type Point } from './scenario'
 
 const places = [
   ['江湾大学', 297, 99], ['科技园', 672, 91], ['南湖公园', 771, 150],
@@ -64,7 +64,9 @@ function RouteControl({ order, onPlay, playback }: {
   )
 }
 
-export function DispatchMap({ order, onSelect }: { order: Order; onSelect: (order: Order) => void }) {
+export function DispatchMap({ order, fleet, onSelect }: {
+  order: Order; fleet: Order[]; onSelect: (order: Order) => void
+}) {
   const [zoom, setZoom] = useState(1)
   const [progress, setProgress] = useState(order.progress)
   const [playback, setPlayback] = useState<Playback>('idle')
@@ -107,7 +109,7 @@ export function DispatchMap({ order, onSelect }: { order: Order; onSelect: (orde
               strokeDasharray=".7 4.3" />
           </g>
         </svg>
-        {playback === 'idle' && orders.filter(item => item.rider && item.id !== order.id).map(item => (
+        {playback === 'idle' && fleet.filter(item => item.rider && item.id !== order.id).map(item => (
           <button type="button" key={item.id} className="other-rider"
             aria-label={`查看${item.rider}的配送路线`} style={at(pointAlong(item.route, item.progress))}
             onClick={() => onSelect(item)}><Moped size={20} /></button>

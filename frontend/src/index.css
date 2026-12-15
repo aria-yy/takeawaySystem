@@ -53,8 +53,8 @@ body,
 
 .logo { font: 700 1.74rem/1 Outfit, sans-serif; letter-spacing: -.045em; gap: .55rem; }
 .logo img { width: 2.25rem; }
-.topbar nav { align-self: stretch; gap: clamp(1rem, 2.3vw, 2.5rem); }
-.topbar nav button { color: var(--secondary); height: 100%; gap: .5rem; position: relative; }
+.topbar nav { align-self: stretch; gap: clamp(.7rem, 1.4vw, 1.35rem); min-width: 0; }
+.topbar nav button { color: var(--secondary); height: 100%; gap: .4rem; position: relative; white-space: nowrap; }
 .topbar nav button:hover, .topbar nav button[aria-current] { color: var(--blue); }
 .topbar nav button[aria-current]::after {
   content: ''; position: absolute; inset: auto 0 0;
@@ -101,9 +101,11 @@ body,
 .queue-row:hover { background: #f7faff; }
 .queue-row[aria-pressed="true"] { background: #edf4ff; box-shadow: inset 4px 0 var(--blue); }
 .queue-row strong { font-size: 1.08rem; font-weight: 700; }
-.queue-row small { font-size: .75rem; padding: .18rem .48rem; border-radius: .35rem; }
+.queue-row .stage { font-size: .75rem; }
+.stage { font-size: .75rem; padding: .18rem .48rem; border-radius: .35rem; font-weight: 600; }
 .en-route { color: #1159dc; background: #daeaff; }
 .waiting { color: #a4450d; background: #ffead9; }
+.incoming { color: var(--ink); background: var(--muted); }
 .queue-row time, .assignment { font-size: .83rem; font-weight: 500; color: var(--secondary); }
 .queue-row time { margin-inline-start: auto; gap: .3rem; }
 .assignment i { height: .75rem; width: 1px; background: #c6d0df; }
@@ -195,12 +197,55 @@ body,
   .rider-icon { display: none; }
   .topbar { gap: 1.5rem; }
 }
+.lede { color: var(--secondary); font-weight: 400; }
+.form-pane, .detail-pane { min-width: 0; overflow: auto; }
+.form-pane { flex: 0 0 clamp(22rem, 36vw, 34rem); border-right: 1px solid var(--line); }
+.detail-pane { flex: 1; }
+.panel-page { flex: 1; min-height: 0; display: flex; }
+.choices { border: 0; margin: 0; padding: 0; }
+.choices legend { font-weight: 600; margin-bottom: .45rem; }
+.choices button {
+  min-height: 2.4rem; padding: .35rem .75rem; border-radius: .55rem; color: var(--secondary);
+  background: var(--muted);
+}
+.choices button[aria-pressed="true"] { color: var(--blue); background: #edf4ff; box-shadow: inset 0 -2px var(--blue); }
+.field { background: #f8fafc; border: 1px solid var(--line); border-radius: .65rem; min-height: 2.6rem; }
+.form-error { color: #a4450d; }
+.confirm { color: var(--green); }
+.flow-row, .task-stop {
+  display: grid; gap: .35rem; padding: .9rem 0; border-bottom: 1px solid var(--line);
+}
+.flow-row time, .task-stop small, .shop-row small { color: var(--secondary); font-weight: 500; }
+.flow-row time { margin-left: auto; display: flex; align-items: center; gap: .3rem; }
+.shop-row { gap: .35rem; }
+.accept-row { align-items: flex-end; }
+.task-stop { grid-template-columns: auto 1fr; align-items: center; }
+.task-stop i, .pickup-mark, .dropoff-mark {
+  display: grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: .4rem;
+  color: white; font-style: normal; font-size: .8rem; font-weight: 700;
+}
+.pickup-mark { background: var(--orange); }
+.dropoff-mark { background: var(--green); }
+.experiment { gap: 1.25rem; }
+.strategies { align-items: stretch; }
+.strategies > article {
+  flex: 1 1 16rem; min-width: 0; border: 1px solid var(--line); border-radius: .8rem; padding: 1rem 1.1rem;
+  display: flex; flex-direction: column; gap: .7rem;
+}
+.strategies p { color: var(--secondary); font-weight: 400; min-height: 4.5rem; }
+.metric { border-top: 1px solid var(--line); padding-top: .55rem; justify-content: space-between; }
+.metric b { color: var(--secondary); font-weight: 500; }
+.strategies button { margin-top: auto; align-self: flex-start; }
+
 @media (max-width: 50rem) {
   .topbar { flex-wrap: wrap; min-height: auto; gap: 0; padding-block-start: .75rem; }
   .logo { font-size: 1.36rem; gap: .4rem; }
   .logo img { width: 1.85rem; }
-  .topbar nav { order: 3; width: 100%; height: 3rem; justify-content: space-between; }
-  .topbar nav button { font-size: .85rem; gap: .35rem; }
+  .topbar nav { order: 3; width: 100%; height: 3rem; justify-content: flex-start; overflow-x: auto; }
+  .topbar nav button { font-size: .85rem; gap: .35rem; flex: none; }
+  .panel-page { flex-direction: column; }
+  .form-pane { flex: none; border-right: 0; border-bottom: 1px solid var(--line); max-height: 28rem; }
+  .strategies > article { flex-basis: 100%; }
   .tools { gap: .65rem; }
   .tools .sim { font-size: .67rem; gap: .35rem; }
   .tools button, .route-info button { flex: none; width: 8rem; min-height: 2.75rem; padding-inline: .6rem; }
