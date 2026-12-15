@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Theme } from '@astryxdesign/core/theme'
 import { Heading } from '@astryxdesign/core/Heading'
 import { HStack } from '@astryxdesign/core/HStack'
@@ -15,8 +15,17 @@ import { PlaceOrder } from './PlaceOrder'
 import { MerchantDesk } from './MerchantDesk'
 import { RiderDesk } from './RiderDesk'
 import { ExperimentDesk } from './ExperimentDesk'
+import { ApiError, apiClient, mapApiOrders, mapApiRider } from './api'
 import {
-  assignByRules, orders as seedOrders, shops, stageClass, type Order,
+  assignByRules,
+  orderLabel,
+  orders as seedOrders,
+  riders as seedRiders,
+  shops as seedShops,
+  stageClass,
+  type Order,
+  type Place,
+  type Rider,
 } from './scenario'
 
 const views = [
@@ -30,6 +39,17 @@ const views = [
 type View = typeof views[number]['name']
 const filters = ['全部', '配送中', '待派单'] as const
 type Filter = typeof filters[number]
+type DataMode = 'api' | 'sim'
+
+const MODE_KEY = 'takeaway-data-mode'
+
+function readMode(): DataMode {
+  try {
+    return localStorage.getItem(MODE_KEY) === 'sim' ? 'sim' : 'api'
+  } catch {
+    return 'api'
+  }
+}
 
 function QueueRow({ item, selected, onSelect }: {
   item: Order; selected: boolean; onSelect: () => void
@@ -37,7 +57,7 @@ function QueueRow({ item, selected, onSelect }: {
   return (
     <button className="queue-row" onClick={onSelect} aria-pressed={selected}>
       <HStack align="center" gap={2}>
-        <strong>#{item.id}</strong>
+        <strong>#{orderLabel(item)}</strong>
         <small className={`stage ${stageClass(item.stage)}`}>{item.stage}</small>
         <time><Clock3 size={14} />{item.due} 前送达</time>
       </HStack>
@@ -57,10 +77,11 @@ function OrderDirectory({ orders, onSelect }: { orders: Order[]; onSelect: (item
     <VStack gap={5} padding={6} className="directory">
       <Heading level={1}>订单</Heading>
       <p className="lede">从下单到配送的当前快照。待接单还在商家，不能查看配送路线。</p>
-      <Table
+      {!orders.length && <p className="lede">暂无订单。</p>}
+      {!!orders.length && <Table
         data={orders} idKey="id" hasHover
         columns={[
-          { key: 'id', header: '订单号', renderCell: item => <strong>#{item.id}</strong> },
+          { key: 'id', header: '订单号', renderCell: item => <strong>#{orderLabel(item)}</strong> },
           { key: 'item', header: '餐品' },
           { key: 'shop', header: '商家' },
           { key: 'address', header: '送达点' },
@@ -72,7 +93,7 @@ function OrderDirectory({ orders, onSelect }: { orders: Order[]; onSelect: (item
             ? <Button label="待商家接单" isDisabled />
             : <Button label="查看路线" onClick={() => onSelect(item)} /> },
         ]}
-      />
+      />}
     </VStack>
   )
 }
@@ -82,15 +103,65 @@ export default function App() {
   const [wide, setWide] = useState(false)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('全部')
-  const [book, setBook] = useState(seedOrders)
-  const [selectedId, setSelectedId] = useState(seedOrders[0].id)
-  const [merchantShop, setMerchantShop] = useState(shops[0].name)
+  const [mode, setMode] = useState<DataMode>(readMode)
+  const [book, setBook] = useState<Order[]>(mode === 'sim' ? seedOrders : [])
+  const [shopPlaces, setShopPlaces] = useState<Place[]>(seedShops)
+  const [fleetRiders, setFleetRiders] = useState<Rider[]>(seedRiders)
+  const [selectedId, setSelectedId] = useState<number | undefined>(seedOrders[0]?.id)
+  const [merchantShop, setMerchantShop] = useState(seedShops[0].name)
   const [ruleNotes, setRuleNotes] = useState<string[]>([])
+  const [loadError, setLoadError] = useState('')
+  const [loading, setLoading] = useState(mode === 'api')
+  const [busy, setBusy] = useState(false)
+
   const dispatchable = book.filter(order => order.stage !== '待接单')
   const matches = dispatchable.filter(order =>
-    `#${order.id} ${order.shop} ${order.item} ${order.address} ${order.rider ?? ''}`.includes(query.trim()))
+    `#${orderLabel(order)} ${order.shop} ${order.item} ${order.address} ${order.rider ?? ''}`.includes(query.trim()))
   const visible = matches.filter(order => filter === '全部' || order.stage === filter)
   const active = visible.find(order => order.id === selectedId) ?? visible[0]
+
+  const refreshApi = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
+    try {
+      const [orders, merchants, riders] = await Promise.all([
+        apiClient.listOrders(),
+        apiClient.listMerchants(),
+        apiClient.listRiders(),
+      ])
+      const mapped = mapApiOrders(orders)
+      setBook(mapped)
+      setShopPlaces(merchants.map(merchant => ({
+        id: merchant.id,
+        name: merchant.name,
+        point: [merchant.grid_x ?? 500, merchant.grid_y ?? 400] as [number, number],
+      })))
+      setFleetRiders(riders.map(mapApiRider))
+      setLoadError('')
+      setSelectedId(current => {
+        if (current && mapped.some(order => order.id === current)) return current
+        return mapped.find(order => order.stage !== '待接单')?.id ?? mapped[0]?.id
+      })
+      setMerchantShop(current => {
+        if (merchants.some(item => item.name === current)) return current
+        return merchants[0]?.name ?? current
+      })
+    } catch (error) {
+      const message = error instanceof ApiError
+        ? error.detail
+        : '无法连接 API。请确认 Docker Compose 已启动，或切换到仿真模式。'
+      setLoadError(message)
+      if (!silent) setBook([])
+    } finally {
+      if (!silent) setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (mode !== 'api') return
+    void refreshApi()
+    const timer = window.setInterval(() => { void refreshApi(true) }, 5000)
+    return () => window.clearInterval(timer)
+  }, [mode, refreshApi])
 
   useEffect(() => {
     function escape(event: KeyboardEvent) {
@@ -108,6 +179,110 @@ export default function App() {
     setWide(false)
   }
 
+  function applySimSnapshot() {
+    setBook(seedOrders)
+    setShopPlaces(seedShops)
+    setFleetRiders(seedRiders)
+    setSelectedId(seedOrders[0]?.id)
+    setMerchantShop(seedShops[0].name)
+    setLoadError('')
+    setLoading(false)
+    setRuleNotes([])
+  }
+
+  function switchMode(next: DataMode) {
+    if (next === mode) return
+    try {
+      localStorage.setItem(MODE_KEY, next)
+    } catch {
+      /* ignore */
+    }
+    setMode(next)
+    setRuleNotes([])
+    if (next === 'sim') applySimSnapshot()
+  }
+
+  async function handlePlace(draft: {
+    shop: string; address: string; item: string; due: string
+    point: [number, number]; drop: [number, number]; merchantId?: number
+  }) {
+    if (mode === 'sim') {
+      const nextId = Math.max(0, ...book.map(item => item.id)) + 1
+      const order: Order = {
+        id: nextId,
+        orderNo: String(nextId),
+        shop: draft.shop,
+        item: draft.item,
+        address: draft.address,
+        due: draft.due,
+        stage: '待接单',
+        progress: 0,
+        route: [draft.point, draft.drop],
+        km: Math.round(Math.hypot(draft.drop[0] - draft.point[0], draft.drop[1] - draft.point[1]) / 90) / 10,
+      }
+      setBook([order, ...book])
+      return order
+    }
+    setBusy(true)
+    try {
+      const today = new Date()
+      const [hour, minute] = draft.due.split(':').map(Number)
+      const dueAt = new Date(today)
+      dueAt.setHours(hour || 13, minute || 0, 0, 0)
+      const created = await apiClient.createOrder({
+        merchant_id: draft.merchantId,
+        items_summary: draft.item,
+        pickup_address: draft.shop,
+        dropoff_address: draft.address,
+        required_delivery_at: dueAt.toISOString(),
+        pickup_x: draft.point[0],
+        pickup_y: draft.point[1],
+        dropoff_x: draft.drop[0],
+        dropoff_y: draft.drop[1],
+        route_points: [draft.point, draft.drop],
+      })
+      await refreshApi(true)
+      const mapped = mapApiOrders([created])[0]
+      return mapped
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleAccept(id: number, prep: number) {
+    if (mode === 'sim') {
+      setBook(book.map(order =>
+        order.id === id ? { ...order, stage: '待派单', prep } : order))
+      return
+    }
+    setBusy(true)
+    try {
+      await apiClient.acceptOrder(id, prep)
+      await refreshApi(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleAssign() {
+    if (mode === 'sim') {
+      const result = assignByRules(book)
+      setBook(result.orders)
+      setRuleNotes(result.notes)
+      return
+    }
+    setBusy(true)
+    try {
+      const result = await apiClient.runDispatch('rules_fallback')
+      setRuleNotes(result.notes.length ? result.notes : [result.message])
+      await refreshApi(true)
+    } catch (error) {
+      setRuleNotes([error instanceof ApiError ? error.detail : '派单失败'])
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <Theme theme={themes[defaultThemeSlug]} mode="light">
       <VStack className={`workspace${wide ? ' wide' : ''}`}>
@@ -120,7 +295,11 @@ export default function App() {
             ))}
           </nav>}
           <HStack gap={4} align="center" className="tools">
-            <small className="sim">仿真模式</small>
+            <HStack gap={1} className="mode-switch" aria-label="数据来源">
+              <button type="button" aria-pressed={mode === 'api'} onClick={() => switchMode('api')}>API</button>
+              <button type="button" aria-pressed={mode === 'sim'} onClick={() => switchMode('sim')}>仿真</button>
+            </HStack>
+            <small className="sim">{mode === 'api' ? '对接 FastAPI' : '本地仿真'}</small>
             <Button label={wide ? '退出大屏' : '调度大屏'} variant="primary"
               icon={wide ? <Minimize size={16} /> : <Maximize size={16} />}
               onClick={() => {
@@ -132,18 +311,30 @@ export default function App() {
               }} />
           </HStack>
         </header>
+        {mode === 'api' && loadError && (
+          <HStack className="banner error" gap={3} align="center" padding={4}>
+            <p role="alert">{loadError}</p>
+            <Button label="重试" onClick={() => { void refreshApi() }} />
+            <Button label="改用仿真" onClick={() => switchMode('sim')} />
+          </HStack>
+        )}
+        {mode === 'api' && loading && !loadError && (
+          <p className="banner">正在从 API 加载订单…</p>
+        )}
         {view === '订单' && <OrderDirectory orders={book} onSelect={showRoute} />}
-        {view === '下单' && <PlaceOrder orders={book} onPlace={order => setBook([order, ...book])}
-          onMerchant={shop => { setMerchantShop(shop); setView('商家') }} />}
-        {view === '商家' && <MerchantDesk key={merchantShop} orders={book} initialShop={merchantShop}
-          onAccept={(id, prep) => setBook(book.map(order =>
-            order.id === id ? { ...order, stage: '待派单', prep } : order))} />}
-        {view === '骑手' && <RiderDesk orders={book} onRoute={showRoute} />}
-        {view === '实验' && <ExperimentDesk orders={book} notes={ruleNotes} onAssign={() => {
-          const result = assignByRules(book)
-          setBook(result.orders)
-          setRuleNotes(result.notes)
-        }} />}
+        {view === '下单' && <PlaceOrder
+          orders={book}
+          shops={shopPlaces}
+          busy={busy}
+          onPlace={handlePlace}
+          onMerchant={shop => { setMerchantShop(shop); setView('商家') }}
+        />}
+        {view === '商家' && <MerchantDesk key={merchantShop} orders={book} shops={shopPlaces}
+          initialShop={merchantShop} busy={busy}
+          onAccept={(id, prep) => { void handleAccept(id, prep) }} />}
+        {view === '骑手' && <RiderDesk orders={book} riders={fleetRiders} onRoute={showRoute} />}
+        {view === '实验' && <ExperimentDesk orders={book} notes={ruleNotes} busy={busy}
+          onAssign={() => { void handleAssign() }} />}
         {view === '调度地图' && <main className="dispatch">
           {!wide && <aside className="queue">
             <VStack gap={4} padding={5}>
@@ -172,8 +363,8 @@ export default function App() {
           </aside>}
           {active ? <DispatchMap key={active.id} order={active} fleet={book} onSelect={showRoute} /> :
             <VStack className="empty-map" align="center" justify="center" gap={3}>
-              <Heading level={3}>暂无配送路线</Heading>
-              <Button label="清除筛选" onClick={() => { setQuery(''); setFilter('全部') }} />
+              <Heading level={3}>{loading ? '加载中…' : '暂无配送路线'}</Heading>
+              {!loading && <Button label="清除筛选" onClick={() => { setQuery(''); setFilter('全部') }} />}
             </VStack>}
         </main>}
       </VStack>

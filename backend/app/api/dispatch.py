@@ -1,4 +1,4 @@
-"""调度占位 REST（不做真实算法）。"""
+"""调度 REST：规则保底 / 贪心基线；遗传占位。"""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from app.services.dispatch_service import DispatchService
 class DispatchRunRequest(BaseModel):
     strategy: str = Field(
         default="rules_fallback",
-        description="占位策略名：rules_fallback | greedy | genetic",
+        description="策略名：rules_fallback | greedy | genetic",
     )
 
 
@@ -23,6 +23,7 @@ class DispatchRunResponse(BaseModel):
     message: str
     strategy: str
     assigned: int
+    notes: list[str] = Field(default_factory=list)
 
 
 class DispatchRouter:
@@ -49,9 +50,10 @@ class DispatchRouter:
             return self.run_dispatch(session, body.strategy)
 
     def run_dispatch(self, session: Session, strategy: str) -> DispatchRunResponse:
-        result = DispatchService(session).run_placeholder(strategy)
+        result = DispatchService(session).run(strategy)
         return DispatchRunResponse(
             message=result.message,
             strategy=result.strategy,
             assigned=result.assigned,
+            notes=list(result.notes),
         )

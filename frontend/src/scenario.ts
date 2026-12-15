@@ -5,6 +5,8 @@ export type Stage = '待接单' | '待派单' | '配送中'
 
 export type Order = {
   id: number
+  /** 展示用单号；缺省回退到 id */
+  orderNo?: string
   shop: string
   item: string
   address: string
@@ -16,10 +18,22 @@ export type Order = {
   km: number
   route: Point[]
   progress: number
+  merchantId?: number
+  riderId?: number
 }
 
-export type Rider = { name: string; anchor: Point }
-export type Place = { name: string; point: Point }
+export type Rider = {
+  name: string
+  anchor: Point
+  id?: number
+  status?: 'idle' | 'delivering' | 'offline'
+}
+export type Place = { name: string; point: Point; id?: number }
+
+/** 列表与地图统一的订单标签。 */
+export function orderLabel(order: Pick<Order, 'id' | 'orderNo'>) {
+  return order.orderNo ?? String(order.id)
+}
 
 export const shops: Place[] = [
   { name: '小满饭堂（滨江店）', point: [235, 554] },
@@ -120,7 +134,7 @@ export function assignByRules(source: Order[]) {
     const tied = ranked.filter(item => item.load === pick.load).length > 1
     chosen.set(order.id, {
       rider: pick.rider.name,
-      note: `#${order.id} 要求 ${order.due} 前送达，派给${pick.rider.name}（${tied ? '在手单相同，离取餐点更近' : '在手单更少'}）`,
+      note: `#${orderLabel(order)} 要求 ${order.due} 前送达，派给${pick.rider.name}（${tied ? '在手单相同，离取餐点更近' : '在手单更少'}）`,
     })
     load.set(pick.rider.name, pick.load + 1)
   }

@@ -4,14 +4,16 @@ import { HStack } from '@astryxdesign/core/HStack'
 import { VStack } from '@astryxdesign/core/VStack'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { Button } from '@astryxdesign/core/Button'
-import { shops, stageClass, type Order } from './scenario'
+import { orderLabel, stageClass, type Order, type Place } from './scenario'
 
-export function MerchantDesk({ orders, initialShop, onAccept }: {
+export function MerchantDesk({ orders, shops, initialShop, busy, onAccept }: {
   orders: Order[]
+  shops: Place[]
   initialShop: string
+  busy?: boolean
   onAccept: (id: number, prep: number) => void
 }) {
-  const [shop, setShop] = useState(initialShop)
+  const [shop, setShop] = useState(initialShop || shops[0]?.name || '')
   const mine = orders.filter(order => order.shop === shop)
   const waiting = mine.filter(order => order.stage === '待接单')
   const accepted = mine.filter(order => order.stage !== '待接单')
@@ -24,6 +26,7 @@ export function MerchantDesk({ orders, initialShop, onAccept }: {
           <p className="lede">选择门店，处理还未接的订单。</p>
         </VStack>
         <VStack className="queue-scroll">
+          {!shops.length && <p className="lede">暂无商家。</p>}
           {shops.map(item => {
             const count = orders.filter(order => order.shop === item.name && order.stage === '待接单').length
             return (
@@ -39,16 +42,16 @@ export function MerchantDesk({ orders, initialShop, onAccept }: {
         </VStack>
       </aside>
       <VStack gap={4} padding={5} className="detail-pane">
-        <Heading level={2}>{shop}</Heading>
+        <Heading level={2}>{shop || '请选择门店'}</Heading>
         <p className="lede">预估出餐时间会记在订单上，供之后的调度使用。这里不会运行派单算法。</p>
         <Heading level={3}>待接单</Heading>
-        {waiting.map(order => <AcceptRow key={order.id} order={order} onAccept={onAccept} />)}
+        {waiting.map(order => <AcceptRow key={order.id} order={order} busy={busy} onAccept={onAccept} />)}
         {!waiting.length && <p className="lede">这家店没有待接订单。</p>}
         <Heading level={3}>已接订单</Heading>
         {accepted.map(order => (
           <article className="flow-row" key={order.id}>
             <HStack align="center" gap={2}>
-              <strong>#{order.id}</strong>
+              <strong>#{orderLabel(order)}</strong>
               <small className={`stage ${stageClass(order.stage)}`}>{order.stage}</small>
               <time>{order.due} 前送达</time>
             </HStack>
@@ -62,14 +65,16 @@ export function MerchantDesk({ orders, initialShop, onAccept }: {
   )
 }
 
-function AcceptRow({ order, onAccept }: { order: Order; onAccept: (id: number, prep: number) => void }) {
+function AcceptRow({ order, busy, onAccept }: {
+  order: Order; busy?: boolean; onAccept: (id: number, prep: number) => void
+}) {
   const [prep, setPrep] = useState('12')
   const minutes = Number(prep)
   const valid = Number.isInteger(minutes) && minutes >= 1 && minutes <= 60
   return (
     <article className="flow-row">
       <HStack align="center" gap={2}>
-        <strong>#{order.id}</strong>
+        <strong>#{orderLabel(order)}</strong>
         <small className="stage incoming">待接单</small>
         <time>{order.due} 前送达</time>
       </HStack>
@@ -78,7 +83,7 @@ function AcceptRow({ order, onAccept }: { order: Order; onAccept: (id: number, p
         <TextInput label="预估出餐（分钟）" inputMode="numeric" value={prep} onChange={setPrep}
           controlClassName="field" width="9rem"
           status={valid ? undefined : { type: 'error', message: '填写 1 到 60 的整数' }} />
-        <Button label="接单" variant="primary" isDisabled={!valid}
+        <Button label={busy ? '接单中…' : '接单'} variant="primary" isDisabled={!valid || !!busy}
           onClick={() => onAccept(order.id, minutes)} />
       </HStack>
     </article>
