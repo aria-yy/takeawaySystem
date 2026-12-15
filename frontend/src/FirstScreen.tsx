@@ -7,7 +7,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from '@astryxdesign/core/SegmentedControl'
-import { GridMapBackdrop } from './GridMapBackdrop'
+import { DispatchPreview } from './DispatchPreview'
 import { THEME_OPTIONS, type ThemeOption } from './themeOptions'
 import type { ThemeSlug } from './astryx-themes'
 
@@ -29,12 +29,11 @@ export function FirstScreen({
 
   return (
     <div className="fengchi-first">
-      <GridMapBackdrop />
-      <div className="fengchi-first-veil" />
+      <div className="fengchi-atmosphere" aria-hidden="true" />
 
       <div className="fengchi-theme-bar">
         <Text type="label" weight="semibold" display="block">
-          主题方案（对照 Astryx 官网）
+          主题方案
         </Text>
         <SegmentedControl
           label="Astryx 主题方案"
@@ -55,8 +54,8 @@ export function FirstScreen({
         </Text>
       </div>
 
-      <main className="fengchi-first-content">
-        <div className="fengchi-first-stack">
+      <main className="fengchi-first-stage">
+        <div className="fengchi-first-copy">
           <VStack gap={5} hAlign="start">
             <Heading level={1} type="display-1" weight="bold">
               <span className="fengchi-brand">蜂驰</span>
@@ -71,21 +70,6 @@ export function FirstScreen({
               >
                 外卖骑手智能调度 — 遗传求解取送，超时更少、路程更短。
               </Text>
-            </div>
-
-            <div className="fengchi-map-legend" aria-hidden="true">
-              <span className="fengchi-map-legend-item">
-                <i className="dot merchant" />
-                商家
-              </span>
-              <span className="fengchi-map-legend-item">
-                <i className="dot rider" />
-                骑手
-              </span>
-              <span className="fengchi-map-legend-item">
-                <i className="line" />
-                配送路线
-              </span>
             </div>
 
             <div className="fengchi-cta">
@@ -106,6 +90,8 @@ export function FirstScreen({
             </div>
           </VStack>
         </div>
+
+        <DispatchPreview />
       </main>
     </div>
   )

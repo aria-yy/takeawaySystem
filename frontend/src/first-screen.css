@@ -1,4 +1,8 @@
-/* First-screen — multi-theme compare; map reads as dispatch, not gray fog. */
+/*
+  First screen — product-landing composition (no blueprint grid).
+  Visual language inspired by logistics/admin landings
+  (e.g. WareTrack-Pro landing + FleetPulse ops chrome): soft atmosphere + UI preview.
+*/
 
 .fengchi-first {
   position: relative;
@@ -10,27 +14,34 @@
   color: var(--color-text-primary);
 }
 
-.fengchi-map {
+/* Soft washes only — no grid / dashed route wallpaper */
+.fengchi-atmosphere {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
   z-index: 0;
   pointer-events: none;
-}
-
-.fengchi-first-veil {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  background: linear-gradient(
-    100deg,
-    color-mix(in srgb, var(--color-background-body) 92%, transparent) 0%,
-    color-mix(in srgb, var(--color-background-body) 70%, transparent) 36%,
-    color-mix(in srgb, var(--color-background-body) 18%, transparent) 68%,
-    transparent 100%
-  );
+  background:
+    radial-gradient(
+      900px 640px at 88% 42%,
+      color-mix(in srgb, var(--color-accent) 22%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      720px 520px at 12% 78%,
+      color-mix(in srgb, var(--color-success) 16%, transparent),
+      transparent 65%
+    ),
+    radial-gradient(
+      640px 420px at 40% 8%,
+      color-mix(in srgb, var(--color-warning) 12%, transparent),
+      transparent 60%
+    ),
+    linear-gradient(
+      160deg,
+      var(--color-background-body) 0%,
+      var(--color-background-muted) 55%,
+      var(--color-background-body) 100%
+    );
 }
 
 .fengchi-theme-bar {
@@ -38,93 +49,53 @@
   z-index: 3;
   top: clamp(0.75rem, 2vw, 1.25rem);
   right: clamp(0.75rem, 2vw, 1.5rem);
-  left: auto;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   max-width: min(28rem, calc(100% - 1.5rem));
   padding: 0.75rem 0.9rem;
   border-radius: var(--radius-container, 12px);
-  background: color-mix(in srgb, var(--color-background-surface) 88%, transparent);
+  background: color-mix(in srgb, var(--color-background-surface) 90%, transparent);
   border: 1px solid var(--color-border);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(10px);
 }
 
-.fengchi-first-content {
+.fengchi-first-stage {
   position: relative;
   z-index: 2;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(340px, 1.25fr);
+  gap: clamp(1.5rem, 4vw, 3.5rem);
   align-items: center;
   min-height: 100dvh;
-  padding: clamp(1.75rem, 5vw, 5rem);
-  padding-top: clamp(6.5rem, 14vh, 8rem);
-  width: min(100%, 40rem);
+  width: min(1280px, calc(100% - 2.5rem));
+  margin-inline: auto;
+  padding: clamp(5.5rem, 10vh, 7rem) 0 clamp(2rem, 5vh, 3.5rem);
 }
 
-.fengchi-first-stack {
+.fengchi-first-copy {
   animation: fengchi-rise 700ms var(--ease-entrance, cubic-bezier(0.16, 1, 0.3, 1)) both;
+  max-width: 28rem;
 }
 
 .fengchi-brand {
   display: block;
-  font-size: clamp(3.5rem, 9vw, 6.5rem);
+  font-size: clamp(3.5rem, 8vw, 6rem);
   letter-spacing: 0.06em;
   line-height: 1;
   font-weight: 700;
 }
 
 .fengchi-tagline {
-  max-width: 26rem;
+  max-width: 24rem;
   line-height: 1.6;
-  animation: fengchi-rise 700ms var(--ease-entrance, cubic-bezier(0.16, 1, 0.3, 1)) 80ms both;
 }
 
 .fengchi-tagline :is(p, span, div) {
-  font-size: clamp(1.05rem, 1.6vw, 1.25rem) !important;
-}
-
-.fengchi-map-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.85rem 1.15rem;
-  animation: fengchi-rise 700ms var(--ease-entrance, cubic-bezier(0.16, 1, 0.3, 1)) 110ms both;
-}
-
-.fengchi-map-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.875rem;
-  color: var(--color-text-secondary);
-}
-
-.fengchi-map-legend-item .dot {
-  width: 0.7rem;
-  height: 0.7rem;
-  border-radius: 999px;
-  display: inline-block;
-}
-
-.fengchi-map-legend-item .dot.merchant {
-  background: var(--color-data-categorical-green, #22c55e);
-  box-shadow: 0 0 0 3px
-    color-mix(in srgb, var(--color-data-categorical-green, #22c55e) 28%, transparent);
-}
-
-.fengchi-map-legend-item .dot.rider {
-  background: var(--color-data-categorical-blue, #3b82f6);
-}
-
-.fengchi-map-legend-item .line {
-  width: 1.35rem;
-  height: 0.22rem;
-  border-radius: 999px;
-  display: inline-block;
-  background: var(--color-data-categorical-blue, #3b82f6);
+  font-size: clamp(1.05rem, 1.5vw, 1.2rem) !important;
 }
 
 .fengchi-cta {
-  animation: fengchi-rise 700ms var(--ease-entrance, cubic-bezier(0.16, 1, 0.3, 1)) 140ms both;
   margin-top: 0.35rem;
 }
 
@@ -135,107 +106,230 @@
   font-size: 1rem !important;
 }
 
-/* —— Map graphic —— */
-.fengchi-block {
-  fill: color-mix(
-    in srgb,
-    var(--color-data-categorical-blue, var(--color-accent)) 18%,
-    var(--color-background-surface)
+/* —— Product preview (dominant visual) —— */
+.fengchi-preview {
+  justify-self: stretch;
+  border-radius: calc(var(--radius-container, 12px) + 4px);
+  border: 1px solid var(--color-border-emphasized);
+  background: var(--color-background-surface);
+  box-shadow: var(--shadow-med, 0 12px 40px color-mix(in srgb, var(--color-shadow) 55%, transparent));
+  overflow: hidden;
+  animation: fengchi-rise 800ms var(--ease-entrance, cubic-bezier(0.16, 1, 0.3, 1)) 90ms both;
+  min-height: clamp(340px, 62vh, 540px);
+  display: flex;
+  flex-direction: column;
+}
+
+.fengchi-preview-chrome {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 0.9rem;
+  border-bottom: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-background-muted) 70%, var(--color-background-surface));
+}
+
+.fengchi-preview-dots {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.fengchi-preview-dots span {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: var(--color-border-emphasized);
+}
+
+.fengchi-preview-dots span:nth-child(1) {
+  background: var(--color-error);
+  opacity: 0.75;
+}
+.fengchi-preview-dots span:nth-child(2) {
+  background: var(--color-warning);
+  opacity: 0.8;
+}
+.fengchi-preview-dots span:nth-child(3) {
+  background: var(--color-success);
+  opacity: 0.8;
+}
+
+.fengchi-preview-title {
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.fengchi-preview-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1.35fr 0.9fr;
+  min-height: 0;
+}
+
+.fengchi-preview-map {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      280px 200px at 35% 40%,
+      color-mix(in srgb, var(--color-accent) 18%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      240px 180px at 72% 62%,
+      color-mix(in srgb, var(--color-success) 16%, transparent),
+      transparent 70%
+    ),
+    var(--color-background-muted);
+}
+
+.fengchi-preview-glow {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(2px);
+}
+
+.fengchi-preview-glow-a {
+  width: 42%;
+  height: 36%;
+  left: 12%;
+  top: 22%;
+  background: color-mix(in srgb, var(--color-data-categorical-blue, var(--color-accent)) 22%, transparent);
+}
+
+.fengchi-preview-glow-b {
+  width: 34%;
+  height: 30%;
+  right: 10%;
+  bottom: 18%;
+  background: color-mix(in srgb, var(--color-data-categorical-green, var(--color-success)) 20%, transparent);
+}
+
+.fengchi-preview-path {
+  position: absolute;
+  height: 6px;
+  border-radius: 999px;
+  transform-origin: left center;
+}
+
+.fengchi-preview-path-a {
+  left: 18%;
+  top: 42%;
+  width: 52%;
+  background: linear-gradient(
+    90deg,
+    var(--color-data-categorical-blue, var(--color-accent)),
+    color-mix(in srgb, var(--color-data-categorical-blue, var(--color-accent)) 20%, transparent)
   );
-  stroke: color-mix(
-    in srgb,
-    var(--color-data-categorical-blue, var(--color-accent)) 45%,
-    var(--color-border-emphasized)
+  transform: rotate(-12deg);
+  animation: fengchi-shimmer 3.2s ease-in-out infinite;
+}
+
+.fengchi-preview-path-b {
+  left: 28%;
+  top: 58%;
+  width: 46%;
+  background: linear-gradient(
+    90deg,
+    var(--color-data-categorical-green, var(--color-success)),
+    color-mix(in srgb, var(--color-data-categorical-green, var(--color-success)) 15%, transparent)
   );
-  stroke-width: 1.5;
+  transform: rotate(8deg);
+  animation: fengchi-shimmer 3.8s ease-in-out 0.4s infinite;
 }
 
-.fengchi-block-alt {
-  fill: color-mix(
-    in srgb,
-    var(--color-data-categorical-green, var(--color-success)) 18%,
-    var(--color-background-surface)
-  );
-  stroke: color-mix(
-    in srgb,
-    var(--color-data-categorical-green, var(--color-success)) 45%,
-    var(--color-border-emphasized)
-  );
+.fengchi-preview-pin {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 3px solid var(--color-background-surface);
+  box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 28%, transparent);
 }
 
-.fengchi-route {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.fengchi-preview-pin-a {
+  left: 22%;
+  top: 36%;
+  background: var(--color-data-categorical-green, var(--color-success));
+  color: var(--color-data-categorical-green, var(--color-success));
 }
 
-.fengchi-route-accent {
-  /* Categorical tokens stay chroma-rich even when --color-accent is near-black (Stone/Y2K). */
-  stroke: var(--color-data-categorical-blue, #3b82f6);
-  stroke-width: 5;
-  stroke-dasharray: 18 14;
-  opacity: 0.95;
-  animation: fengchi-dash 16s linear infinite;
+.fengchi-preview-pin-b {
+  left: 58%;
+  top: 48%;
+  background: var(--color-data-categorical-orange, var(--color-warning));
+  color: var(--color-data-categorical-orange, var(--color-warning));
 }
 
-.fengchi-route-secondary {
-  stroke: var(--color-data-categorical-green, #22c55e);
-  stroke-width: 4;
-  stroke-dasharray: 14 12;
-  opacity: 0.9;
-  animation: fengchi-dash 20s linear infinite reverse;
+.fengchi-preview-pin-c {
+  right: 16%;
+  top: 28%;
+  background: var(--color-data-categorical-green, var(--color-success));
+  color: var(--color-data-categorical-green, var(--color-success));
 }
 
-.fengchi-route-tertiary {
-  stroke: var(--color-data-categorical-orange, #f59e0b);
-  stroke-width: 3.5;
-  stroke-dasharray: 8 10;
-  opacity: 0.88;
-  animation: fengchi-dash 24s linear infinite;
-}
-
-.fengchi-poi-core {
-  fill: var(--color-data-categorical-green, #22c55e);
-}
-
-.fengchi-poi-ring {
-  fill: color-mix(
-    in srgb,
-    var(--color-data-categorical-green, #22c55e) 25%,
-    transparent
-  );
-  stroke: var(--color-data-categorical-green, #22c55e);
-  stroke-width: 2;
-}
-
-.fengchi-poi-core-soft {
-  fill: var(--color-data-categorical-orange, #f59e0b);
-}
-
-.fengchi-poi-ring-soft {
-  fill: color-mix(
-    in srgb,
-    var(--color-data-categorical-orange, #f59e0b) 22%,
-    transparent
-  );
-  stroke: var(--color-data-categorical-orange, #f59e0b);
-  stroke-width: 2;
-}
-
-.fengchi-rider {
-  fill: var(--color-data-categorical-blue, #3b82f6);
-  stroke: var(--color-background-surface);
-  stroke-width: 2;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.fengchi-rider-a {
+.fengchi-preview-rider {
+  position: absolute;
+  left: 40%;
+  top: 44%;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--color-data-categorical-blue, var(--color-accent));
+  border: 3px solid var(--color-background-surface);
   animation: fengchi-pulse 2.6s ease-in-out infinite;
 }
 
-.fengchi-rider-b {
-  animation: fengchi-pulse 3s ease-in-out 0.5s infinite;
+.fengchi-preview-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.85rem;
+  border-inline-start: 1px solid var(--color-border);
+  background: var(--color-background-surface);
+}
+
+.fengchi-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.55rem 0.6rem;
+  border-radius: var(--radius-element, 8px);
+  background: color-mix(in srgb, var(--color-background-muted) 80%, transparent);
+}
+
+.fengchi-preview-row-text {
+  font-size: 0.88rem;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fengchi-preview-badge {
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+}
+
+.fengchi-preview-badge.is-warn {
+  color: var(--color-on-warning, #111);
+  background: var(--color-warning);
+}
+
+.fengchi-preview-badge.is-ok {
+  color: var(--color-on-success, #fff);
+  background: var(--color-success);
+}
+
+.fengchi-preview-badge.is-idle {
+  color: var(--color-text-secondary);
+  background: var(--color-neutral, var(--color-background-muted));
 }
 
 @keyframes fengchi-rise {
@@ -249,61 +343,61 @@
   }
 }
 
-@keyframes fengchi-dash {
-  to {
-    stroke-dashoffset: -260;
-  }
-}
-
 @keyframes fengchi-pulse {
   0%,
   100% {
-    opacity: 0.75;
     transform: scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+}
+
+@keyframes fengchi-shimmer {
+  0%,
+  100% {
+    opacity: 0.55;
   }
   50% {
     opacity: 1;
-    transform: scale(1.35);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fengchi-first-stack,
-  .fengchi-tagline,
-  .fengchi-map-legend,
-  .fengchi-cta,
-  .fengchi-route-accent,
-  .fengchi-route-secondary,
-  .fengchi-route-tertiary,
-  .fengchi-rider-a,
-  .fengchi-rider-b {
+  .fengchi-first-copy,
+  .fengchi-preview,
+  .fengchi-preview-path-a,
+  .fengchi-preview-path-b,
+  .fengchi-preview-rider {
     animation: none;
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 900px) {
+  .fengchi-first-stage {
+    grid-template-columns: 1fr;
+    align-content: start;
+    padding-top: clamp(7rem, 18vh, 9rem);
+  }
+
+  .fengchi-preview {
+    min-height: 300px;
+  }
+
+  .fengchi-preview-body {
+    grid-template-columns: 1fr;
+  }
+
+  .fengchi-preview-rail {
+    border-inline-start: none;
+    border-block-start: 1px solid var(--color-border);
+  }
+
   .fengchi-theme-bar {
     left: 0.75rem;
     right: 0.75rem;
     max-width: none;
-  }
-
-  .fengchi-first-content {
-    align-items: flex-end;
-    padding-bottom: clamp(2.5rem, 10vh, 4rem);
-    width: 100%;
-  }
-
-  .fengchi-brand {
-    font-size: clamp(3rem, 18vw, 4.25rem);
-  }
-
-  .fengchi-first-veil {
-    background: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--color-background-body) 15%, transparent) 0%,
-      color-mix(in srgb, var(--color-background-body) 70%, transparent) 48%,
-      var(--color-background-body) 100%
-    );
   }
 }
