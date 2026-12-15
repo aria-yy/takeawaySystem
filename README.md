@@ -18,7 +18,8 @@ npm run dev
 ```
 
 - React 19 + Vite + `@astryxdesign/core` + `@astryxdesign/theme-stone`
-- 演示页含业务端（浅色）与调度大屏（强制暗色）壳层，**不含完整业务功能**
+- 默认首屏：品牌「蜂驰」+ CTA（调度大屏 / 订单台）；壳层预览可从 CTA 进入
+- **不含完整业务功能**
 
 ## 后端（已定，待实现）
 
