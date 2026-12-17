@@ -54,6 +54,7 @@ export function mapApiOrder(order: ApiOrder): Order | null {
     progress: order.progress ?? 0,
     merchantId: order.merchant_id ?? undefined,
     riderId: order.rider_id ?? undefined,
+    overdue: order.is_overdue ?? undefined,
   }
 }
 

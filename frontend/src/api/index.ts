@@ -6,5 +6,10 @@ export type {
   ApiOrderCreate,
   ApiOrderStatus,
   ApiRider,
+  DispatchCompareResult,
   DispatchRunResult,
+  DispatchStrategy,
+  SimulationGridMap,
+  SimulationMapState,
+  SimulationStatus,
 } from './types'
