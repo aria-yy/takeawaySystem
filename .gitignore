@@ -21,3 +21,4 @@ backend/.env
 
 # Docker
 .takeaway_pgdata/
+backend/*.egg-info/

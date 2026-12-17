@@ -45,7 +45,7 @@ DispatchService.plan(
 |------|------|
 | `rules` | 规则保底：`urgent` / `batch_merchant` / `load_balance` ≥3 分支 |
 | `greedy` | 贪心基线（最近取餐点，忽略负载） |
-| `ga` | 遗传算法占位；Stream B 替换 `app.dispatch.ga`（保留同名 `GeneticPDPTWSolver`） |
+| `ga` | 遗传算法 PDPTW（`GeneticPDPTWSolver`：超时优先 + 总配送时长） |
 
 REST：
 
@@ -89,7 +89,7 @@ backend/
     application.py   # TakeawayApplication 组装
     config.py        # AppSettings
     database.py      # DatabaseManager
-    dispatch/        # 可插拔规划器（rules / greedy / ga stub）
+    dispatch/        # 可插拔规划器（rules / greedy / ga）
     main.py          # uvicorn 入口
     models/          # SQLAlchemy ORM
     schemas/         # Pydantic

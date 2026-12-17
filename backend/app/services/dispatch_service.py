@@ -1,10 +1,10 @@
 """调度编排：感知 → plan → 自动派单；重规划钩子。
 
-统一契约（与 Stream B 对齐）::
+统一契约::
 
     plan(orders, riders, merchants, mode=\"rules|ga|greedy\") -> assignments[]
 
-规则与贪心在本流实现；``app.dispatch.ga`` 为占位，由 Stream B 替换。
+规则与贪心见 ``app.dispatch.rules`` / ``greedy``；遗传见 ``app.dispatch.ga``。
 """
 
 from __future__ import annotations
@@ -109,7 +109,7 @@ class DispatchService:
         riders = self.active_riders()
         if not pending:
             return canonical, [], ["没有待派订单。待接单要先由商家填写出餐时间并接单。"]
-        if not riders and canonical != "ga":
+        if not riders:
             return canonical, [], ["没有可用骑手。"]
 
         now = datetime.now(timezone.utc)
@@ -147,8 +147,6 @@ class DispatchService:
             now=now,
         )
         notes = self._assignment_notes(pending, riders, assignments, canonical)
-        if canonical == "ga" and not assignments:
-            notes = ["遗传算法占位：未产生分配（Stream B 接入后生效）。"]
         return canonical, assignments, notes
 
     def run(self, strategy: str = "rules", *, apply: bool | None = None) -> DispatchResult:
@@ -161,16 +159,6 @@ class DispatchService:
                 strategy=strategy,
                 assigned=0,
                 notes=[],
-                applied=False,
-            )
-
-        if canonical == "ga" and not assignments:
-            return DispatchResult(
-                message="遗传调度引擎尚未实现；请先用规则保底或贪心基线。",
-                strategy="ga",
-                assigned=0,
-                notes=notes,
-                assignments=[],
                 applied=False,
             )
 
@@ -291,15 +279,24 @@ class DispatchService:
                 "description": "规则保底（urgent / batch_merchant / load_balance）",
             },
             {"mode": "greedy", "description": "贪心基线（最近取餐点）"},
-            {"mode": "ga", "description": "遗传算法（Stream B 占位 / 接入）"},
+            {"mode": "ga", "description": "遗传算法 PDPTW（超时优先 + 总配送时长）"},
         ]
 
     def to_plan_order(self, order: Order, *, now: datetime) -> PlanOrder:
         pickup = self._pickup_point(order)
         dropoff = self._dropoff_point(order)
+        # Prep starts at merchant accept; we lack accepted_at, so approximate from
+        # created_at. Never restart the full prep window from dispatch `now`.
         ready_at = now
         if order.estimated_prep_minutes is not None:
-            ready_at = now + timedelta(minutes=max(0, int(order.estimated_prep_minutes)))
+            base = order.created_at
+            if base.tzinfo is None:
+                base = base.replace(tzinfo=timezone.utc)
+            else:
+                base = base.astimezone(timezone.utc)
+            ready_at = base + timedelta(minutes=max(0, int(order.estimated_prep_minutes)))
+            if ready_at < now:
+                ready_at = now
         due_at = order.required_delivery_at
         if due_at is not None and due_at.tzinfo is None:
             due_at = due_at.replace(tzinfo=timezone.utc)

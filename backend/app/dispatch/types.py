@@ -63,6 +63,6 @@ class Assignment:
     route_stops: tuple[RouteStop, ...] = field(default_factory=tuple)
     delivery_eta: Optional[datetime] = None
     overdue: bool = False
-    # Stream A annotations for explainability; Stream B may leave defaults.
+    # Stream A annotations for explainability; GA may leave defaults.
     reason: str = ""
     branch: str = ""
