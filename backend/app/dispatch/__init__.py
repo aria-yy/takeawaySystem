@@ -1,4 +1,4 @@
-"""调度决策包：统一 plan 接口；策略实现分目录（ga / 后续可挂 rules）。"""
+"""调度决策包：统一 plan 接口；策略实现分目录（rules / greedy / ga）。"""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""商家服务：最小 CRUD 骨架。"""
+"""商家服务：位置与出餐 ETA。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.merchant import Merchant
-from app.schemas.merchant import MerchantCreate
+from app.schemas.merchant import MerchantCreate, MerchantUpdate
 
 
 class MerchantService:
@@ -25,8 +25,24 @@ class MerchantService:
             address=payload.address,
             grid_x=payload.grid_x,
             grid_y=payload.grid_y,
+            typical_prep_minutes=payload.typical_prep_minutes,
         )
         self._session.add(merchant)
+        self._session.commit()
+        self._session.refresh(merchant)
+        return merchant
+
+    def update_merchant(
+        self,
+        merchant_id: int,
+        payload: MerchantUpdate,
+    ) -> Merchant | None:
+        merchant = self.get_merchant(merchant_id)
+        if merchant is None:
+            return None
+        data = payload.model_dump(exclude_unset=True)
+        for key, value in data.items():
+            setattr(merchant, key, value)
         self._session.commit()
         self._session.refresh(merchant)
         return merchant

@@ -25,12 +25,48 @@ class SeedService:
             return
 
         merchants = [
-            Merchant(name="小满饭堂（滨江店）", address="滨江路", grid_x=235, grid_y=554),
-            Merchant(name="山野咖啡（湖滨店）", address="湖滨路", grid_x=283, grid_y=198),
-            Merchant(name="一碗面（长宁路店）", address="长宁路", grid_x=146, grid_y=276),
-            Merchant(name="南巷小厨", address="望江路", grid_x=813, grid_y=406),
-            Merchant(name="青柠茶事（南岸店）", address="南岸路", grid_x=630, grid_y=600),
-            Merchant(name="阿福生煎", address="东华广场", grid_x=793, grid_y=511),
+            Merchant(
+                name="小满饭堂（滨江店）",
+                address="滨江路",
+                grid_x=235,
+                grid_y=554,
+                typical_prep_minutes=18,
+            ),
+            Merchant(
+                name="山野咖啡（湖滨店）",
+                address="湖滨路",
+                grid_x=283,
+                grid_y=198,
+                typical_prep_minutes=8,
+            ),
+            Merchant(
+                name="一碗面（长宁路店）",
+                address="长宁路",
+                grid_x=146,
+                grid_y=276,
+                typical_prep_minutes=12,
+            ),
+            Merchant(
+                name="南巷小厨",
+                address="望江路",
+                grid_x=813,
+                grid_y=406,
+                typical_prep_minutes=15,
+            ),
+            Merchant(
+                name="青柠茶事（南岸店）",
+                address="南岸路",
+                grid_x=630,
+                grid_y=600,
+                typical_prep_minutes=6,
+            ),
+            Merchant(
+                name="阿福生煎",
+                address="东华广场",
+                grid_x=793,
+                grid_y=511,
+                typical_prep_minutes=10,
+            ),
         ]
         riders = [
             Rider(name="赵宁", status=RiderStatus.IDLE, grid_x=455, grid_y=274),

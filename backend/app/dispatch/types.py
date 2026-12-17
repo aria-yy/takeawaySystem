@@ -28,6 +28,8 @@ class PlanRider:
     name: str
     position: tuple[float, float]
     active_load: int = 0
+    # Merchants already on this rider's active (delivering) orders — rules batching.
+    serving_merchant_ids: frozenset[int] = field(default_factory=frozenset)
 
 
 @dataclass(frozen=True)
@@ -61,3 +63,6 @@ class Assignment:
     route_stops: tuple[RouteStop, ...] = field(default_factory=tuple)
     delivery_eta: Optional[datetime] = None
     overdue: bool = False
+    # Stream A annotations for explainability; GA may leave defaults.
+    reason: str = ""
+    branch: str = ""

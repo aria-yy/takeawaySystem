@@ -7,8 +7,19 @@ from datetime import datetime, timedelta, timezone
 from app.dispatch.ga import GeneticConfig, GeneticPDPTWSolver
 from app.dispatch.ga.chromosome import Chromosome, build_stop_sequence, orders_for_rider
 from app.dispatch.ga.evaluator import RouteEvaluator
+from app.dispatch.greedy import GreedyPlanner
+from app.dispatch.rules import RulesPlanner
 from app.dispatch.types import PlanOrder, PlanRider
 from app.services.dispatch_service import DispatchService
+
+
+def _service_for_plan(config: GeneticConfig) -> DispatchService:
+    """Build a DispatchService usable for pure plan() without a DB session."""
+    service = DispatchService.__new__(DispatchService)
+    service._genetic_config = config
+    service._rules = RulesPlanner()
+    service._greedy = GreedyPlanner()
+    return service
 
 
 def _orders_two_tight() -> list[PlanOrder]:
@@ -110,9 +121,10 @@ def test_genetic_prefers_split_to_reduce_overtime() -> None:
 
 
 def test_dispatch_service_plan_modes_without_db() -> None:
-    """DispatchService.plan 在无 session 调用路径：用 object.__new__ 测纯 plan。"""
-    service = DispatchService.__new__(DispatchService)
-    service._genetic_config = GeneticConfig(population_size=12, generations=8, seed=1)
+    """DispatchService.plan 在无 session 调用路径：测 rules/greedy/ga 均可。"""
+    service = _service_for_plan(
+        GeneticConfig(population_size=12, generations=8, seed=1)
+    )
     now = datetime(2026, 12, 17, 4, 0, tzinfo=timezone.utc)
     orders = _orders_two_tight()
     riders = _riders_two()
@@ -181,8 +193,7 @@ def test_priority_genes_affect_fitness() -> None:
 
 
 def test_plan_mode_aliases_genetic() -> None:
-    service = DispatchService.__new__(DispatchService)
-    service._genetic_config = GeneticConfig(population_size=8, generations=3, seed=3)
+    service = _service_for_plan(GeneticConfig(population_size=8, generations=3, seed=3))
     now = datetime(2026, 12, 17, 4, 0, tzinfo=timezone.utc)
     via_ga = service.plan(_orders_two_tight(), _riders_two(), mode="ga", now=now)
     via_genetic = service.plan(

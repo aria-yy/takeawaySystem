@@ -26,6 +26,11 @@ class AppSettings(BaseSettings):
     )
     database_echo: bool = False
 
+    # Auto-assign when an order enters the pending pool or a rider state changes.
+    auto_dispatch: bool = True
+    dispatch_default_mode: str = "rules"
+    dispatch_urgent_within_minutes: int = 20
+
 
 @lru_cache
 def get_settings() -> AppSettings:

@@ -238,6 +238,12 @@ class RouteEvaluator:
                 route_stops=tuple(per_order_stops.get(order_idx, [])),
                 delivery_eta=per_order_eta.get(order_idx),
                 overdue=per_order_late.get(order_idx, False),
+                reason=(
+                    "genetic PDPTW（预计超时）"
+                    if per_order_late.get(order_idx, False)
+                    else "genetic PDPTW"
+                ),
+                branch="ga",
             )
             for seq, order_idx in enumerate(first_seen)
         ]
