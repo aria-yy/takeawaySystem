@@ -41,12 +41,28 @@ def test_order_generator_is_reproducible() -> None:
         base_time=base,
     )
     assert len(first) == 5
-    assert [s.order_no for s in first] == [s.order_no for s in second]
-    assert [s.items_summary for s in first] == [s.items_summary for s in second]
-    assert [s.dropoff_address for s in first] == [s.dropoff_address for s in second]
-    assert [s.status for s in first] == [s.status for s in second]
+    assert first == second
     assert all(len(s.route_points) == 2 for s in first)
     assert all(s.status in OrderStatus for s in first)
+
+
+def test_order_generator_default_base_is_stable() -> None:
+    """未传 base_time 时必须用固定 DEMO 锚点，不能跟墙钟日期走。"""
+    generator = OrderGenerator()
+    merchants = [(100.0, 100.0), (200.0, 200.0)]
+    first = generator.generate(seed=42, count=4, merchant_points=merchants)
+    second = generator.generate(seed=42, count=4, merchant_points=merchants)
+    assert first == second
+    assert all(
+        s.required_delivery_at.date() == OrderGenerator.DEMO_BASE_UTC.date()
+        for s in first
+    )
+    assert all(
+        OrderGenerator.DEMO_BASE_UTC
+        < s.required_delivery_at
+        <= OrderGenerator.DEMO_BASE_UTC.replace(hour=5, minute=30)
+        for s in first
+    )
 
 
 def test_order_generator_different_seeds_diverge() -> None:

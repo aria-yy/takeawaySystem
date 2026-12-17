@@ -43,6 +43,16 @@ def test_seed_scenario_reproducible_and_clears() -> None:
     ]
     assert [o.order_no for o in first.orders] == [o.order_no for o in second.orders]
     assert [o.items_summary for o in first.orders] == [o.items_summary for o in second.orders]
+    assert [o.dropoff_address for o in first.orders] == [
+        o.dropoff_address for o in second.orders
+    ]
+    assert [(o.dropoff_x, o.dropoff_y) for o in first.orders] == [
+        (o.dropoff_x, o.dropoff_y) for o in second.orders
+    ]
+    assert [o.required_delivery_at for o in first.orders] == [
+        o.required_delivery_at for o in second.orders
+    ]
+    assert [o.status for o in first.orders] == [o.status for o in second.orders]
 
     snap = service.status(seed=7)
     assert snap.merchant_count == 6

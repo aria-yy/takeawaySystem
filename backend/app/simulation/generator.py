@@ -31,6 +31,10 @@ class GeneratedOrderSpec:
 class OrderGenerator:
     """用固定 seed 的 Random 生成订单规格，保证同 seed 可复现。"""
 
+    # 固定演示锚点（UTC 04:00 ≈ 北京时间 12:00）。不可用 datetime.now()，
+    # 否则同 seed 跨日 required_delivery_at 会漂移，破坏对比实验可复现性。
+    DEMO_BASE_UTC = datetime(2026, 6, 1, 4, 0, 0, tzinfo=timezone.utc)
+
     def __init__(
         self,
         grid: GridMap | None = None,
@@ -58,9 +62,9 @@ class OrderGenerator:
             raise ValueError("至少需要一个商家坐标才能生成订单")
 
         rng = random.Random(int(seed))
-        now = base_time or datetime.now(timezone.utc)
-        # 对齐演示种子：约北京时间 12:00 的 UTC 锚点
-        base = now.astimezone(timezone.utc).replace(
+        anchor = base_time or self.DEMO_BASE_UTC
+        # 对齐演示种子：约北京时间 12:00 的 UTC 锚点；日期来自 anchor（默认固定）
+        base = anchor.astimezone(timezone.utc).replace(
             hour=4, minute=0, second=0, microsecond=0
         )
         weights = status_weights or {
