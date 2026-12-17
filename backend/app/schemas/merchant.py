@@ -14,6 +14,15 @@ class MerchantCreate(BaseModel):
     address: str = ""
     grid_x: Optional[float] = None
     grid_y: Optional[float] = None
+    typical_prep_minutes: Optional[int] = Field(default=None, ge=1, le=60)
+
+
+class MerchantUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    address: Optional[str] = None
+    grid_x: Optional[float] = None
+    grid_y: Optional[float] = None
+    typical_prep_minutes: Optional[int] = Field(default=None, ge=1, le=60)
 
 
 class MerchantRead(ORMModel):
@@ -22,3 +31,4 @@ class MerchantRead(ORMModel):
     address: str
     grid_x: Optional[float] = None
     grid_y: Optional[float] = None
+    typical_prep_minutes: Optional[int] = None

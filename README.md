@@ -78,7 +78,8 @@ docker compose down
 | 订单列表 / 下单 | `GET/POST /api/orders` |
 | 商家接单 | `POST /api/orders/{id}/accept` |
 | 商家 / 骑手目录 | `GET /api/merchants`、`GET /api/riders` |
-| 规则派单 | `POST /api/dispatch/run`（`rules_fallback`；`greedy` 可用；`genetic` 仍占位） |
+| 规则派单 | `POST /api/dispatch/run`（`rules` / `greedy`；`ga` 由 Stream B 接入；兼容 `rules_fallback`） |
+| 待派池 / 在手单 | `GET /api/orders/pending-pool`、`GET /api/riders/{id}/active-orders` |
 
 API 客户端封装在 `frontend/src/api/`（`TakeawayApiClient` 类）。
 
@@ -97,4 +98,4 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-代码以类封装：`TakeawayApplication`、`DatabaseManager`、`*Service`、`*Router`、SQLAlchemy 模型与 Pydantic Schema。调度侧当前实现规则保底与贪心基线，**不含完整遗传算法**。
+代码以类封装：`TakeawayApplication`、`DatabaseManager`、`*Service`、`*Router`、SQLAlchemy 模型与 Pydantic Schema。调度侧实现规则保底（≥3 分支）与贪心基线；遗传算法包 `app.dispatch.ga` 由 Stream B 接入。统一契约：`DispatchService.plan(orders, riders, merchants, mode=…)`。

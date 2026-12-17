@@ -1,4 +1,4 @@
-"""商家 REST 骨架。"""
+"""商家 REST：位置与出餐 ETA。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.database import DatabaseManager
-from app.schemas.merchant import MerchantCreate, MerchantRead
+from app.schemas.merchant import MerchantCreate, MerchantRead, MerchantUpdate
 from app.services.merchant_service import MerchantService
 
 
@@ -51,6 +51,14 @@ class MerchantRouter:
         ) -> MerchantRead:
             return self.get_merchant(session, merchant_id)
 
+        @self.router.patch("/{merchant_id}", response_model=MerchantRead)
+        def update_merchant(
+            merchant_id: int,
+            payload: MerchantUpdate,
+            session: Session = Depends(session_dep),
+        ) -> MerchantRead:
+            return self.update_merchant(session, merchant_id, payload)
+
     def list_merchants(self, session: Session) -> list[MerchantRead]:
         service = MerchantService(session)
         return [MerchantRead.model_validate(m) for m in service.list_merchants()]
@@ -66,6 +74,18 @@ class MerchantRouter:
     def get_merchant(self, session: Session, merchant_id: int) -> MerchantRead:
         service = MerchantService(session)
         merchant = service.get_merchant(merchant_id)
+        if merchant is None:
+            raise HTTPException(status_code=404, detail="商家不存在")
+        return MerchantRead.model_validate(merchant)
+
+    def update_merchant(
+        self,
+        session: Session,
+        merchant_id: int,
+        payload: MerchantUpdate,
+    ) -> MerchantRead:
+        service = MerchantService(session)
+        merchant = service.update_merchant(merchant_id, payload)
         if merchant is None:
             raise HTTPException(status_code=404, detail="商家不存在")
         return MerchantRead.model_validate(merchant)

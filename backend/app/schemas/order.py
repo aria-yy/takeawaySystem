@@ -57,4 +57,5 @@ class OrderRead(ORMModel):
     progress: float = 0.0
     eta_at: Optional[datetime] = None
     distance_km: float = 0.0
+    is_overdue: bool = False
     created_at: datetime

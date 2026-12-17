@@ -1,21 +1,40 @@
-"""调度 REST：规则保底 / 贪心基线；遗传占位。"""
+"""调度 REST：plan / run / modes / replan。"""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Generator
+from typing import Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import DatabaseManager
 from app.services.dispatch_service import DispatchService
 
 
+class AssignmentOut(BaseModel):
+    order_id: int
+    rider_id: int
+    sequence: int
+    reason: str = ""
+    branch: str = ""
+    overdue: bool = False
+
+
 class DispatchRunRequest(BaseModel):
-    strategy: str = Field(
-        default="rules_fallback",
-        description="策略名：rules_fallback | greedy | genetic",
+    strategy: Optional[str] = Field(
+        default=None,
+        description="兼容旧字段：rules_fallback | greedy | genetic",
+    )
+    mode: Optional[str] = Field(
+        default=None,
+        description="规范模式：rules | greedy | ga（优先于 strategy）",
+    )
+    apply: bool = Field(
+        default=True,
+        description="是否落库自动派单；false 时仅返回规划结果",
     )
 
 
@@ -23,6 +42,20 @@ class DispatchRunResponse(BaseModel):
     message: str
     strategy: str
     assigned: int
+    notes: list[str] = Field(default_factory=list)
+    assignments: list[AssignmentOut] = Field(default_factory=list)
+    trigger: Optional[str] = None
+    applied: bool = True
+
+
+class DispatchModeOut(BaseModel):
+    mode: str
+    description: str
+
+
+class DispatchPlanResponse(BaseModel):
+    mode: str
+    assignments: list[AssignmentOut] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
 
@@ -38,8 +71,35 @@ class DispatchRouter:
 
         return get_session
 
+    def _service(self, session: Session) -> DispatchService:
+        settings = get_settings()
+        return DispatchService(
+            session,
+            auto_apply=settings.auto_dispatch,
+            urgent_within_minutes=settings.dispatch_urgent_within_minutes,
+            default_mode=settings.dispatch_default_mode,
+        )
+
     def _register_routes(self) -> None:
         session_dep = self._session()
+
+        @self.router.get("/modes", response_model=list[DispatchModeOut])
+        def list_modes(session: Session = Depends(session_dep)) -> list[DispatchModeOut]:
+            return [DispatchModeOut(**item) for item in self._service(session).list_modes()]
+
+        @self.router.post("/plan", response_model=DispatchPlanResponse)
+        def plan_dispatch(
+            payload: DispatchRunRequest | None = None,
+            session: Session = Depends(session_dep),
+        ) -> DispatchPlanResponse:
+            body = payload or DispatchRunRequest()
+            mode = body.mode or body.strategy or get_settings().dispatch_default_mode
+            canonical, assignments, notes = self._service(session).plan_pending(mode)
+            return DispatchPlanResponse(
+                mode=canonical,
+                assignments=[self._assignment_out(a) for a in assignments],
+                notes=list(notes),
+            )
 
         @self.router.post("/run", response_model=DispatchRunResponse)
         def run_dispatch(
@@ -47,13 +107,47 @@ class DispatchRouter:
             session: Session = Depends(session_dep),
         ) -> DispatchRunResponse:
             body = payload or DispatchRunRequest()
-            return self.run_dispatch(session, body.strategy)
+            mode = body.mode or body.strategy or "rules_fallback"
+            return self.run_dispatch(session, mode, apply=body.apply)
 
-    def run_dispatch(self, session: Session, strategy: str) -> DispatchRunResponse:
-        result = DispatchService(session).run(strategy)
+        @self.router.post("/replan", response_model=DispatchRunResponse)
+        def replan_dispatch(
+            trigger: str = Query(default="manual", min_length=1, max_length=64),
+            mode: Optional[str] = Query(default=None),
+            session: Session = Depends(session_dep),
+        ) -> DispatchRunResponse:
+            result = self._service(session).replan(trigger=trigger, mode=mode)
+            return self._to_response(result)
+
+    def run_dispatch(
+        self,
+        session: Session,
+        strategy: str,
+        *,
+        apply: bool = True,
+    ) -> DispatchRunResponse:
+        result = self._service(session).run(strategy, apply=apply)
+        return self._to_response(result)
+
+    @staticmethod
+    def _assignment_out(item) -> AssignmentOut:
+        return AssignmentOut(
+            order_id=item.order_id,
+            rider_id=item.rider_id,
+            sequence=item.sequence,
+            reason=item.reason,
+            branch=item.branch,
+            overdue=item.overdue,
+        )
+
+    @classmethod
+    def _to_response(cls, result) -> DispatchRunResponse:
         return DispatchRunResponse(
             message=result.message,
             strategy=result.strategy,
             assigned=result.assigned,
             notes=list(result.notes),
+            assignments=[cls._assignment_out(a) for a in result.assignments],
+            trigger=result.trigger,
+            applied=result.applied,
         )
