@@ -420,7 +420,7 @@ export default function App() {
         genetic: { metrics: genetic.metrics, notes: genetic.notes, source: '占位' },
       })
       setRuleNotes([
-        '后端暂无 /api/dispatch/compare，已用前端干跑填充 greedy/rules；genetic 仍为占位。',
+        '后端暂无 /api/dispatch/compare，已用前端干跑填充 greedy/rules；遗传请点「执行遗传」走 API。',
         ...greedy.notes.slice(0, 1),
         ...rules.notes.slice(0, 1),
       ])

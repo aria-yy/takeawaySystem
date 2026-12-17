@@ -152,16 +152,19 @@ export function previewRules(source: Order[], fleet: Rider[] = seedRiders): Stra
   }
 }
 
-/** 遗传算法：后端未实现时返回占位；有结果时透传。 */
+/**
+ * 前端干跑无法本地跑 GA：指标留空，提示走 API「执行遗传」或 /dispatch/compare。
+ * Stream B 已合入 main 后，API 模式 `strategy=ga|genetic` 为真实求解。
+ */
 export function previewGeneticPlaceholder(source: Order[]): StrategyPreview {
   return {
     strategy: 'genetic',
     label: '遗传调度',
-    notes: ['遗传算法引擎尚未实现；对比指标待 GA 接入后由同一批订单回填。'],
+    notes: ['前端干跑不含 GA 求解；请在 API 模式下点「执行遗传」写入真实派单结果。'],
     orders: source,
     metrics: computeMetrics(source),
     dryRun: true,
-    placeholder: 'TODO: 对接 POST /api/dispatch/run strategy=genetic（或 /api/dispatch/compare）真实结果',
+    placeholder: '干跑无 GA；API：POST /api/dispatch/run strategy=ga（兼容 genetic）',
   }
 }
 

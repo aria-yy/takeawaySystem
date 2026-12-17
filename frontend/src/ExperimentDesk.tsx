@@ -153,7 +153,7 @@ export function ExperimentDesk({
                   busy && lastStrategy === preview.strategy
                     ? '派单中…'
                     : isGenetic
-                      ? (pending ? '试跑遗传（可能占位）' : '无待派单')
+                      ? (pending ? '执行遗传' : '无待派单')
                       : pending
                         ? `执行${meta.name}`
                         : '无待派单'
