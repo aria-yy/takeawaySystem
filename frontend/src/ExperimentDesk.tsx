@@ -10,21 +10,24 @@ const strategies = [
   { name: '遗传调度', detail: '把骑手分配和取送顺序放在一起求解，目标是少超时，再缩短总配送时长。' },
 ]
 
-export function ExperimentDesk({ orders, notes, onAssign }: {
+export function ExperimentDesk({ orders, notes, busy, onAssign }: {
   orders: Order[]
   notes: string[]
+  busy?: boolean
   onAssign: () => void
 }) {
   const count = (stage: Order['stage']) => orders.filter(order => order.stage === stage).length
   const late = orders.filter(order => order.eta && order.eta > order.due).length
+  const pending = count('待派单')
   return (
     <VStack gap={5} padding={6} className="directory experiment">
       <Heading level={1}>实验对照</Heading>
       <p className="lede">
         同一批订单以后会分别跑三种策略。超时单数、超时率和总配送时长等引擎跑完再填，这里不预写提升比例。
-        当前样例 {orders.length} 笔：待接单 {count('待接单')}，待派单 {count('待派单')}，配送中 {count('配送中')}。
+        当前样例 {orders.length} 笔：待接单 {count('待接单')}，待派单 {pending}，配送中 {count('配送中')}。
         已有预计时间的订单里，晚于要求送达的有 {late} 笔。
       </p>
+      {!orders.length && <p className="lede">暂无订单可对照。请先下单并由商家接单，或确认 API 已启动。</p>}
       <HStack gap={4} align="stretch" wrap="wrap" className="strategies">
         {strategies.map(strategy => (
           <article key={strategy.name}>
@@ -35,7 +38,14 @@ export function ExperimentDesk({ orders, notes, onAssign }: {
                 <b>{metric}</b><span>待引擎运行</span>
               </HStack>
             ))}
-            {strategy.name === '规则保底' && <Button label="按规则预派" variant="primary" onClick={onAssign} />}
+            {strategy.name === '规则保底' && (
+              <Button
+                label={busy ? '派单中…' : pending ? '按规则预派' : '无待派单'}
+                variant="primary"
+                isDisabled={!!busy || !pending}
+                onClick={onAssign}
+              />
+            )}
           </article>
         ))}
       </HStack>

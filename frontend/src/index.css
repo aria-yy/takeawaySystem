@@ -63,11 +63,40 @@ body,
 
 .tools { margin-inline-start: auto; }
 .tools button, .route-info button { min-height: 2.55rem; border-radius: .65rem; }
+.mode-switch {
+  padding: .2rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: var(--muted);
+}
+.mode-switch button {
+  min-height: 2rem;
+  padding: 0 .75rem;
+  border-radius: .5rem;
+  color: var(--secondary);
+}
+.mode-switch button[aria-pressed='true'] {
+  background: white;
+  color: var(--blue);
+  box-shadow: var(--lift);
+}
 .sim { gap: .6rem; color: var(--secondary); }
 .sim::before {
   content: ''; width: .48rem; height: .48rem; border-radius: 50%;
   background: var(--green); box-shadow: 0 0 0 4px #13b2821d;
 }
+.banner {
+  margin: 0;
+  padding: .85rem clamp(1rem, 2vw, 2.25rem);
+  border-bottom: 1px solid var(--line);
+  color: var(--secondary);
+  background: var(--muted);
+}
+.banner.error {
+  color: #8a2b0d;
+  background: #fff4ee;
+}
+.banner.error p { margin: 0; flex: 1; }
 
 .directory { overflow: auto; }
 .dispatch { flex: 1; min-height: 0; display: flex; }

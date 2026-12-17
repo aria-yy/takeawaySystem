@@ -4,7 +4,7 @@ import { Button } from '@astryxdesign/core/Button'
 import {
   Check, Crosshair, House, MapPin, Minus, Moped, Navigation, Pause, Play, Plus, Store,
 } from 'lucide-react'
-import { pointAlong, type Order, type Point } from './scenario'
+import { orderLabel, pointAlong, type Order, type Point } from './scenario'
 
 const places = [
   ['江湾大学', 297, 99], ['科技园', 672, 91], ['南湖公园', 771, 150],
@@ -48,8 +48,8 @@ function RouteControl({ order, onPlay, playback }: {
     <footer className="route-info">
       <HStack gap={3} align="center">
         <i className="rider-icon"><Moped size={26} /></i>
-        <section><small>{order.rider ? `配送骑手 · #${order.id}` : '待派单'}</small>
-          <strong>{order.rider ?? `#${order.id}`}</strong>
+        <section><small>{order.rider ? `配送骑手 · #${orderLabel(order)}` : '待派单'}</small>
+          <strong>{order.rider ?? `#${orderLabel(order)}`}</strong>
         </section>
       </HStack>
       <section><small>配送距离</small><strong>{order.km} km</strong></section>

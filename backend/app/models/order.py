@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import DateTime, Enum, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import JSON
 
 from app.models.base import Base
 from app.models.enums import OrderStatus
@@ -53,6 +54,10 @@ class Order(Base):
     pickup_y: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     dropoff_x: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     dropoff_y: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # 示意路线折线（与前端 SVG 1000×800 坐标系一致）；缺省时由取送点直线补齐。
+    route_points: Mapped[Optional[list[Any]]] = mapped_column(JSON, nullable=True)
+    progress: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    eta_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

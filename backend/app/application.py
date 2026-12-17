@@ -34,6 +34,10 @@ class TakeawayApplication:
         @asynccontextmanager
         async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             database.create_tables()
+            from app.services.seed_service import SeedService
+
+            with database.session_factory() as session:
+                SeedService(session).ensure_demo_data()
             yield
 
         app = FastAPI(

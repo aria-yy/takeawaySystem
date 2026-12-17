@@ -12,7 +12,9 @@ from app.schemas.common import ORMModel
 
 
 class OrderCreate(BaseModel):
-    order_no: str = Field(min_length=1, max_length=32)
+    """创建订单。order_no 可省略，由服务端生成。"""
+
+    order_no: Optional[str] = Field(default=None, min_length=1, max_length=32)
     merchant_id: Optional[int] = None
     items_summary: str = ""
     pickup_address: str = ""
@@ -22,12 +24,16 @@ class OrderCreate(BaseModel):
     pickup_y: Optional[float] = None
     dropoff_x: Optional[float] = None
     dropoff_y: Optional[float] = None
+    route_points: Optional[list[list[float]]] = None
 
 
 class OrderUpdate(BaseModel):
     status: Optional[OrderStatus] = None
     rider_id: Optional[int] = None
     estimated_prep_minutes: Optional[int] = Field(default=None, ge=1, le=60)
+    progress: Optional[float] = Field(default=None, ge=0, le=1)
+    eta_at: Optional[datetime] = None
+    route_points: Optional[list[list[float]]] = None
 
 
 class OrderRead(ORMModel):
@@ -36,6 +42,8 @@ class OrderRead(ORMModel):
     status: OrderStatus
     merchant_id: Optional[int] = None
     rider_id: Optional[int] = None
+    merchant_name: Optional[str] = None
+    rider_name: Optional[str] = None
     items_summary: str
     pickup_address: str
     dropoff_address: str
@@ -45,4 +53,8 @@ class OrderRead(ORMModel):
     pickup_y: Optional[float] = None
     dropoff_x: Optional[float] = None
     dropoff_y: Optional[float] = None
+    route_points: Optional[list[list[float]]] = None
+    progress: float = 0.0
+    eta_at: Optional[datetime] = None
+    distance_km: float = 0.0
     created_at: datetime
