@@ -21,5 +21,7 @@ class Merchant(Base):
     address: Mapped[str] = mapped_column(String(256), nullable=False, default="")
     grid_x: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     grid_y: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # Default prep ETA (minutes) used when sensing / accepting without a one-off override.
+    typical_prep_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
     orders: Mapped[list[Order]] = relationship(back_populates="merchant")

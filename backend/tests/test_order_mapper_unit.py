@@ -36,3 +36,4 @@ def test_order_mapper_straight_route_and_distance() -> None:
     assert read.merchant_name == "南巷小厨"
     assert read.route_points == [[0.0, 0.0], [90.0, 0.0]]
     assert read.distance_km == 0.1
+    assert read.is_overdue is False

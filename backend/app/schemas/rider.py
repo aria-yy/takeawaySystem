@@ -30,3 +30,4 @@ class RiderRead(ORMModel):
     status: RiderStatus
     grid_x: Optional[float] = None
     grid_y: Optional[float] = None
+    active_order_count: int = 0

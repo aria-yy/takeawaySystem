@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime, timezone
 from typing import Any, Optional
 
+from app.models.enums import OrderStatus
 from app.models.order import Order
 from app.schemas.order import OrderRead
 
@@ -13,7 +15,7 @@ class OrderMapper:
     """把持久化订单转成前端可用的 OrderRead。"""
 
     @classmethod
-    def to_read(cls, order: Order) -> OrderRead:
+    def to_read(cls, order: Order, *, now: datetime | None = None) -> OrderRead:
         route = cls._resolve_route(order)
         return OrderRead(
             id=order.id,
@@ -36,13 +38,28 @@ class OrderMapper:
             progress=float(order.progress or 0.0),
             eta_at=order.eta_at,
             distance_km=cls._distance_km(route),
+            is_overdue=cls._is_overdue(order, now),
             created_at=order.created_at,
         )
 
     @staticmethod
+    def _is_overdue(order: Order, now: datetime | None) -> bool:
+        if order.status in {OrderStatus.DELIVERED, OrderStatus.CANCELLED}:
+            return False
+        due = order.required_delivery_at
+        if due is None:
+            return False
+        clock = now or datetime.now(timezone.utc)
+        if due.tzinfo is None:
+            due = due.replace(tzinfo=timezone.utc)
+        if clock.tzinfo is None:
+            clock = clock.replace(tzinfo=timezone.utc)
+        return due < clock
+
+    @staticmethod
     def _resolve_route(order: Order) -> Optional[list[list[float]]]:
         raw: Any = order.route_points
-        if isinstance(raw, list) and len(raw) >= 2:
+        if isinstance(raw, list) and len(raw) >= 1:
             points: list[list[float]] = []
             for point in raw:
                 if (
