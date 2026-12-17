@@ -4,7 +4,10 @@ import type {
   ApiOrderCreate,
   ApiOrderStatus,
   ApiRider,
+  DispatchCompareResult,
   DispatchRunResult,
+  DispatchStrategy,
+  SimulationMapState,
 } from './types'
 
 export class ApiError extends Error {
@@ -62,14 +65,66 @@ export class TakeawayApiClient {
     return this.request<ApiRider[]>('/riders')
   }
 
-  async runDispatch(strategy = 'rules_fallback'): Promise<DispatchRunResult> {
+  async runDispatch(strategy: DispatchStrategy | string = 'rules_fallback'): Promise<DispatchRunResult> {
     return this.request<DispatchRunResult>('/dispatch/run', {
       method: 'POST',
       body: JSON.stringify({ strategy }),
     })
   }
 
+  /**
+   * 策略对比。后端若尚未提供 `/dispatch/compare`，返回 null（由前端干跑兜底）。
+   * TODO: Stream A/B 落地 compare/dry-run 后移除此分支。
+   */
+  async compareDispatch(): Promise<DispatchCompareResult | null> {
+    try {
+      return await this.request<DispatchCompareResult>('/dispatch/compare', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      })
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 405)) {
+        return null
+      }
+      throw error
+    }
+  }
+
+  /**
+   * 仿真网格快照。优先 Stream C 的 `/simulation/map`，再尝试 `/simulation/status`。
+   * 均 404 时返回 null（大屏用本地网格投影）。
+   */
+  async getSimulationState(): Promise<SimulationMapState | null> {
+    for (const path of ['/simulation/map', '/simulation/status', '/simulation/state']) {
+      try {
+        return await this.request<SimulationMapState>(path)
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) continue
+        throw error
+      }
+    }
+    return null
+  }
+
+  /**
+   * 按种子重置/灌入仿真场景（Stream C `POST /api/simulation/seed`）。
+   */
+  async seedSimulation(seed?: number | string): Promise<SimulationMapState | null> {
+    try {
+      return await this.request<SimulationMapState>('/simulation/seed', {
+        method: 'POST',
+        body: JSON.stringify(seed == null ? {} : { seed }),
+      })
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        return null
+      }
+      throw error
+    }
+  }
+
   async health(): Promise<{ status: string }> {
+    // /health 在站点根路径（与 /takeaway/ 静态资源分离）
     const response = await fetch('/health')
     if (!response.ok) {
       throw new ApiError(response.status, '健康检查失败')

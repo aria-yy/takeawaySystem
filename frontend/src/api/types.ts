@@ -63,9 +63,38 @@ export type ApiOrderCreate = {
   route_points?: number[][]
 }
 
+export type DispatchStrategy = 'rules_fallback' | 'greedy' | 'genetic'
+
 export type DispatchRunResult = {
   message: string
   strategy: string
   assigned: number
   notes: string[]
+}
+
+/**
+ * 仿真地图快照（Stream C）。
+ * TODO: 后端 `/api/simulation/*` 落地后与 schema 对齐；当前为前端探测用形状。
+ */
+export type SimulationMapState = {
+  width: number
+  height: number
+  cell_size?: number
+  seed?: number | string
+  riders?: Array<{ id: number; name: string; grid_x: number; grid_y: number }>
+  merchants?: Array<{ id: number; name: string; grid_x: number; grid_y: number }>
+  orders?: Array<{ id: number; pickup: number[]; dropoff: number[]; progress?: number }>
+}
+
+/** 策略对比接口（若后端提供）；否则前端干跑。 */
+export type DispatchCompareResult = {
+  strategies: Array<{
+    strategy: string
+    assigned: number
+    late_count?: number
+    overtime_rate?: number
+    total_distance_km?: number
+    total_duration_minutes?: number
+    notes?: string[]
+  }>
 }

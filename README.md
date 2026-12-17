@@ -42,7 +42,7 @@ npm ci
 npm run dev
 ```
 
-3. 浏览器打开 Vite 地址（通常 `http://localhost:5173`）。顶栏可在 **API** / **仿真** 间切换：
+3. 浏览器打开 Vite 地址（默认 base `/takeaway/`，通常 `http://localhost:5173/takeaway/`）。顶栏可在 **API** / **仿真** 间切换：
 
 | 模式 | 行为 |
 |------|------|
@@ -80,10 +80,12 @@ docker compose down
 | 商家 / 骑手目录 | `GET /api/merchants`、`GET /api/riders` |
 | 规则/贪心/遗传派单 | `POST /api/dispatch/run`（`rules` / `greedy` / `ga`；兼容 `rules_fallback` / `genetic`） |
 | 待派池 / 在手单 | `GET /api/orders/pending-pool`、`GET /api/riders/{id}/active-orders` |
+| 策略对比（可选） | `POST /api/dispatch/compare`（若 404，前端干跑兜底） |
+| 仿真快照 | `GET /api/simulation/status`（优先）、`GET /api/simulation/map` |
 
-API 客户端封装在 `frontend/src/api/`（`TakeawayApiClient` 类）。
+API 客户端封装在 `frontend/src/api/`（`TakeawayApiClient` 类）。前端静态资源默认构建到 `/takeaway/` 子路径；站点根仍用 `/api` 与 `/health`。
 
-生产可先 `cp deploy/nginx.conf.example deploy/nginx.conf`，再按 `docker-compose.yml` 内注释启用 `web` 服务托管 `frontend/dist` 并反代 `/api`。
+生产可先 `cp deploy/nginx.conf.example deploy/nginx.conf`，再按 `docker-compose.yml` 内注释启用 `web` 服务托管 `frontend/dist` 并反代 `/api`。子路径部署示例见 `deploy/nginx-takeaway.conf.example`。
 
 ## 后端本机开发
 

@@ -147,6 +147,34 @@ export function assignByRules(source: Order[]) {
   }
 }
 
+/** 本地仿真：贪心基线（忽略负载，只比取餐距离）。 */
+export function assignByGreedy(source: Order[]) {
+  const pending = source.filter(order => order.stage === '待派单')
+    .sort((a, b) => a.due.localeCompare(b.due) || a.id - b.id)
+  if (!pending.length) {
+    return { orders: source, notes: ['没有待派订单。'] }
+  }
+  const chosen = new Map<number, { rider: string; note: string }>()
+  for (const order of pending) {
+    const pick = [...riders].sort((a, b) => {
+      const da = Math.hypot(a.anchor[0] - order.route[0][0], a.anchor[1] - order.route[0][1])
+      const db = Math.hypot(b.anchor[0] - order.route[0][0], b.anchor[1] - order.route[0][1])
+      return da - db || a.name.localeCompare(b.name)
+    })[0]
+    chosen.set(order.id, {
+      rider: pick.name,
+      note: `#${orderLabel(order)} 要求 ${order.due} 前送达，贪心派给距取餐点最近的${pick.name}`,
+    })
+  }
+  return {
+    notes: [...chosen.values()].map(item => item.note),
+    orders: source.map(order => {
+      const pick = chosen.get(order.id)
+      return pick ? { ...order, rider: pick.rider, stage: '配送中' as const, progress: 0.08 } : order
+    }),
+  }
+}
+
 export function stageClass(stage: Stage) {
   return stage === '配送中' ? 'en-route' : stage === '待接单' ? 'incoming' : 'waiting'
 }

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { HStack } from '@astryxdesign/core/HStack'
 import { Button } from '@astryxdesign/core/Button'
 import {
-  Check, Crosshair, House, MapPin, Minus, Moped, Navigation, Pause, Play, Plus, Store,
+  Check, Crosshair, Grid3x3, House, MapPin, Minus, Moped, Navigation, Pause, Play, Plus, Store,
 } from 'lucide-react'
-import { orderLabel, pointAlong, type Order, type Point } from './scenario'
+import { MetricsStrip } from './MetricsStrip'
+import { orderLabel, pointAlong, type Order, type Point, type Rider } from './scenario'
 
 const places = [
   ['江湾大学', 297, 99], ['科技园', 672, 91], ['南湖公园', 771, 150],
@@ -15,6 +16,12 @@ const places = [
   ['长青里', 775, 652], ['环城高架', 582, 669, 25], ['南岸路', 637, 560, 60],
   ['望江路', 819, 349, -80], ['医院', 938, 351], ['湖滨路', 509, 217, 5],
 ] as const
+
+const GRID_COLS = 20
+const GRID_ROWS = 16
+const MAP_W = 1000
+const MAP_H = 800
+const asset = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
 
 function at([x, y]: Point) {
   return { left: `${x / 10}%`, top: `${y / 8}%` }
@@ -64,13 +71,39 @@ function RouteControl({ order, onPlay, playback }: {
   )
 }
 
-export function DispatchMap({ order, fleet, onSelect }: {
-  order: Order; fleet: Order[]; onSelect: (order: Order) => void
+function GridLayer() {
+  const lines = useMemo(() => {
+    const vertical = Array.from({ length: GRID_COLS + 1 }, (_, i) => {
+      const x = (i / GRID_COLS) * MAP_W
+      return `M${x} 0 V${MAP_H}`
+    })
+    const horizontal = Array.from({ length: GRID_ROWS + 1 }, (_, i) => {
+      const y = (i / GRID_ROWS) * MAP_H
+      return `M0 ${y} H${MAP_W}`
+    })
+    return [...vertical, ...horizontal].join(' ')
+  }, [])
+  return (
+    <svg className="grid-layer" viewBox={`0 0 ${MAP_W} ${MAP_H}`} preserveAspectRatio="none" aria-hidden="true">
+      <path d={lines} className="grid-lines" />
+    </svg>
+  )
+}
+
+export function DispatchMap({ order, fleet, riders = [], onSelect, wide = false, showMetrics = false }: {
+  order: Order
+  fleet: Order[]
+  riders?: Rider[]
+  onSelect: (order: Order) => void
+  wide?: boolean
+  showMetrics?: boolean
 }) {
   const [zoom, setZoom] = useState(1)
   const [progress, setProgress] = useState(order.progress)
   const [playback, setPlayback] = useState<Playback>('idle')
   const [offset, setOffset] = useState(0)
+  const [gridOn, setGridOn] = useState(wide)
+  const [fleetTick, setFleetTick] = useState(0)
 
   useEffect(() => {
     if (playback !== 'playing') return
@@ -86,33 +119,67 @@ export function DispatchMap({ order, fleet, onSelect }: {
     return () => cancelAnimationFrame(frame)
   }, [offset, playback])
 
+  // 大屏：多骑手沿各自路线缓动，形成调度过程动画
+  useEffect(() => {
+    if (!wide) return
+    let frame: number
+    const start = performance.now()
+    function tick(now: number) {
+      setFleetTick(((now - start) / 18000) % 1)
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [wide])
+
   const position = pointAlong(order.route, progress)
   const focus = order.rider || playback !== 'idle' ? position : pointAlong(order.route, 0.5)
   const direction = pointAlong(order.route, Math.min(1, progress + 0.01))
   const heading = Math.atan2(direction[1] - position[1], direction[0] - position[0])
+  const others = fleet.filter(item => item.rider && item.id !== order.id && item.stage === '配送中')
+  const idleRiders = riders.filter(rider =>
+    !fleet.some(item => item.rider === rider.name && item.stage === '配送中'))
+
   return (
-    <section className="map" aria-label={`订单 ${order.id} 配送地图：${order.shop} 至 ${order.address}`}>
+    <section className={`map${wide ? ' map-wide' : ''}`} aria-label={`订单 ${order.id} 配送地图：${order.shop} 至 ${order.address}`}>
       <section className="atlas" style={{
         width: `${zoom * 100}%`, height: `${zoom * 100}%`,
         left: `${(1 - zoom) * focus[0] / 10}%`, top: `${(1 - zoom) * focus[1] / 8}%`,
+        backgroundImage: `url(${asset('jiangwan.svg')})`,
       }}>
+        {gridOn && <GridLayer />}
         {places.map(([label, x, y, angle]) => (
           <small className="place" key={label} style={{ ...at([x, y]), rotate: `${angle ?? 0}deg` }}>
             {label}
           </small>
         ))}
-        <svg viewBox="0 0 1000 800" preserveAspectRatio="none" aria-hidden="true">
+        <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} preserveAspectRatio="none" aria-hidden="true">
           <g strokeLinejoin="round" strokeLinecap="round" fill="none">
+            {wide && others.map(item => (
+              <g key={`ghost-${item.id}`} className="ghost-route">
+                <polyline points={item.route.join(' ')} stroke="white" strokeWidth="8" />
+                <polyline points={item.route.join(' ')} stroke="currentColor" strokeWidth="3.5" opacity="0.35" />
+              </g>
+            ))}
             <polyline points={order.route.join(' ')} stroke="white" strokeWidth="12" />
             <polyline points={order.route.join(' ')} stroke="currentColor" strokeWidth="7" />
             <polyline points={order.route.join(' ')} pathLength="100" stroke="white" strokeWidth="2.5"
               strokeDasharray=".7 4.3" />
           </g>
         </svg>
-        {playback === 'idle' && fleet.filter(item => item.rider && item.id !== order.id).map(item => (
-          <button type="button" key={item.id} className="other-rider"
-            aria-label={`查看${item.rider}的配送路线`} style={at(pointAlong(item.route, item.progress))}
-            onClick={() => onSelect(item)}><Moped size={20} /></button>
+        {playback === 'idle' && others.map(item => {
+          const base = item.progress
+          const animated = wide ? Math.min(1, base + fleetTick * (1 - base) * 0.55) : base
+          return (
+            <button type="button" key={item.id} className="other-rider"
+              aria-label={`查看${item.rider}的配送路线`} style={at(pointAlong(item.route, animated))}
+              onClick={() => onSelect(item)}><Moped size={20} /></button>
+          )
+        })}
+        {wide && idleRiders.map(rider => (
+          <i key={rider.name} className="idle-rider" style={at(rider.anchor)} aria-label={`空闲骑手 ${rider.name}`}>
+            <Moped size={18} />
+          </i>
         ))}
         <AddressPin order={order} pickup />
         <AddressPin order={order} />
@@ -125,12 +192,15 @@ export function DispatchMap({ order, fleet, onSelect }: {
         )}
       </section>
       <header className="map-key">
-        <strong><MapPin size={17} />江湾区</strong>
+        <strong><MapPin size={17} />{gridOn ? '网格仿真' : '江湾区'}</strong>
         <small><Store size={16} />取餐点</small>
         <small><House size={16} />送达点</small>
         <small><Moped size={18} />骑手</small>
       </header>
+      {showMetrics && <MetricsStrip orders={fleet} />}
       <aside className="zoom">
+        <button type="button" aria-label={gridOn ? '关闭网格' : '显示网格'} aria-pressed={gridOn}
+          onClick={() => setGridOn(value => !value)}><Grid3x3 /></button>
         <button aria-label="放大" disabled={zoom >= 2} onClick={() => setZoom(zoom + .25)}><Plus /></button>
         <button aria-label="缩小" disabled={zoom <= 1} onClick={() => setZoom(zoom - .25)}><Minus /></button>
         <button aria-label="还原视野" disabled={zoom === 1} onClick={() => setZoom(1)}><Crosshair /></button>

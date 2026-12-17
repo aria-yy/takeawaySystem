@@ -1,0 +1,30 @@
+# 将 Takeaway 静态资源挂在 /takeaway/，API 仍在站点根 /api 与 /health。
+# 前端需以 base=/takeaway/ 构建（见 frontend/vite.config.ts）。
+
+server {
+    listen 80;
+    server_name _;
+
+    # 站点其它内容（可选）
+    # root /var/www/site;
+    # index index.html;
+
+    location = /takeaway {
+        return 301 /takeaway/;
+    }
+
+    location /takeaway/ {
+        alias /usr/share/nginx/html/;
+        try_files $uri $uri/ /takeaway/index.html;
+    }
+
+    location /api/ {
+        proxy_pass http://api:8000/api/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    location /health {
+        proxy_pass http://api:8000/health;
+    }
+}
