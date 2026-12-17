@@ -34,13 +34,14 @@ class RulesPlanner(DispatchPlanner):
         if not orders or not riders:
             return []
 
-        clock = now or datetime.now(timezone.utc)
+        clock = self._ensure_utc(now or datetime.now(timezone.utc))
         urgent_cutoff = clock + timedelta(minutes=self._urgent_within_minutes)
+        far_future = datetime.max.replace(tzinfo=timezone.utc)
         ranked = sorted(
             orders,
             key=lambda o: (
                 o.due_at is None,
-                o.due_at or datetime.max.replace(tzinfo=timezone.utc),
+                self._ensure_utc(o.due_at) if o.due_at is not None else far_future,
                 o.id,
             ),
         )
@@ -144,11 +145,16 @@ class RulesPlanner(DispatchPlanner):
             rider.position[1] - order.pickup[1],
         )
 
-    @staticmethod
-    def _is_urgent(order: PlanOrder, urgent_cutoff: datetime) -> bool:
+    @classmethod
+    def _is_urgent(cls, order: PlanOrder, urgent_cutoff: datetime) -> bool:
         due = order.due_at
         if due is None:
             return False
-        if due.tzinfo is None:
-            due = due.replace(tzinfo=timezone.utc)
-        return due <= urgent_cutoff
+        return cls._ensure_utc(due) <= urgent_cutoff
+
+    @staticmethod
+    def _ensure_utc(value: datetime) -> datetime:
+        """Treat naive timestamps as UTC so SQLite/Postgres mixes sort safely."""
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)

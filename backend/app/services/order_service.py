@@ -191,19 +191,7 @@ class OrderService:
         self._session.commit()
 
         if rider_id is not None:
-            remaining = self._session.scalar(
-                select(Order.id)
-                .where(
-                    Order.rider_id == rider_id,
-                    Order.status == OrderStatus.DELIVERING,
-                )
-                .limit(1)
-            )
-            if remaining is None:
-                rider = self._session.get(Rider, rider_id)
-                if rider is not None and rider.status == RiderStatus.DELIVERING:
-                    rider.status = RiderStatus.IDLE
-                    self._session.commit()
+            self._release_rider_if_idle(rider_id)
 
         dispatch_result: Optional[DispatchResult] = None
         should = (
@@ -216,15 +204,56 @@ class OrderService:
             )
         return self.get_order(order_id), dispatch_result
 
-    def cancel_order(self, order_id: int) -> Order | None:
+    def cancel_order(
+        self,
+        order_id: int,
+        *,
+        auto_dispatch: bool | None = None,
+    ) -> tuple[Order | None, Optional[DispatchResult]]:
         order = self.get_order(order_id)
         if order is None:
-            return None
+            return None, None
         if order.status in {OrderStatus.DELIVERED, OrderStatus.CANCELLED}:
             raise ValueError("已完成或已取消的订单不能再取消")
+
+        rider_id = order.rider_id
+        was_delivering = order.status == OrderStatus.DELIVERING
         order.status = OrderStatus.CANCELLED
         self._session.commit()
-        return self.get_order(order_id)
+
+        rider_freed = False
+        if was_delivering and rider_id is not None:
+            rider_freed = self._release_rider_if_idle(rider_id)
+
+        dispatch_result: Optional[DispatchResult] = None
+        should = (
+            self._settings.auto_dispatch if auto_dispatch is None else auto_dispatch
+        )
+        if should and rider_freed:
+            dispatch_result = self._dispatch().replan(
+                trigger="rider_state_change",
+                mode=self._settings.dispatch_default_mode,
+            )
+        return self.get_order(order_id), dispatch_result
+
+    def _release_rider_if_idle(self, rider_id: int) -> bool:
+        """If the rider has no remaining delivering orders, mark idle. Returns True if freed."""
+        remaining = self._session.scalar(
+            select(Order.id)
+            .where(
+                Order.rider_id == rider_id,
+                Order.status == OrderStatus.DELIVERING,
+            )
+            .limit(1)
+        )
+        if remaining is not None:
+            return False
+        rider = self._session.get(Rider, rider_id)
+        if rider is not None and rider.status == RiderStatus.DELIVERING:
+            rider.status = RiderStatus.IDLE
+            self._session.commit()
+            return True
+        return False
 
     def _dispatch(self) -> DispatchService:
         return DispatchService(

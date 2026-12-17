@@ -110,12 +110,15 @@ class OrderRouter:
         ) -> AcceptOrderResponse:
             return self.complete_order(session, order_id, auto_dispatch=auto_dispatch)
 
-        @self.router.post("/{order_id}/cancel", response_model=OrderRead)
+        @self.router.post("/{order_id}/cancel", response_model=AcceptOrderResponse)
         def cancel_order(
             order_id: int,
+            auto_dispatch: Optional[bool] = Query(default=None),
             session: Session = Depends(session_dep),
-        ) -> OrderRead:
-            return self.cancel_order(session, order_id)
+        ) -> AcceptOrderResponse:
+            return self.cancel_order(
+                session, order_id, auto_dispatch=auto_dispatch
+            )
 
     def list_orders(
         self,
@@ -223,12 +226,25 @@ class OrderRouter:
             dispatch_notes=list(dispatch.notes) if dispatch else [],
         )
 
-    def cancel_order(self, session: Session, order_id: int) -> OrderRead:
+    def cancel_order(
+        self,
+        session: Session,
+        order_id: int,
+        *,
+        auto_dispatch: bool | None = None,
+    ) -> AcceptOrderResponse:
         service = OrderService(session)
         try:
-            order = service.cancel_order(order_id)
+            order, dispatch = service.cancel_order(
+                order_id, auto_dispatch=auto_dispatch
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if order is None:
             raise HTTPException(status_code=404, detail="订单不存在")
-        return OrderService.to_read(order)
+        base = OrderService.to_read(order)
+        return AcceptOrderResponse(
+            **base.model_dump(),
+            dispatch_assigned=dispatch.assigned if dispatch else 0,
+            dispatch_notes=list(dispatch.notes) if dispatch else [],
+        )

@@ -207,6 +207,51 @@ def test_accept_pickup_complete_and_merchant_eta(client: TestClient) -> None:
     assert merchant.json()["typical_prep_minutes"] == 20
 
 
+def test_cancel_delivering_frees_rider(client: TestClient) -> None:
+    """Cancelling an in-flight order must return the rider to idle."""
+    create = client.post(
+        "/api/orders",
+        json={
+            "items_summary": "取消单",
+            "merchant_id": 1,
+            "dropoff_address": "客户D",
+            "dropoff_x": 180,
+            "dropoff_y": 180,
+            "required_delivery_at": (
+                datetime.now(timezone.utc) + timedelta(minutes=40)
+            ).isoformat(),
+        },
+    )
+    assert create.status_code == 201
+    order_id = create.json()["id"]
+    client.post(
+        f"/api/orders/{order_id}/accept",
+        json={"estimated_prep_minutes": 8, "auto_dispatch": False},
+    )
+    # Seed fixture also has pending T-1; assign the whole pool.
+    ran = client.post("/api/dispatch/run", json={"mode": "rules", "apply": True})
+    assert ran.status_code == 200
+    assert ran.json()["assigned"] >= 1
+
+    order = client.get(f"/api/orders/{order_id}").json()
+    rider_id = order["rider_id"]
+    assert order["status"] == "delivering"
+    assert rider_id is not None
+
+    # Cancel every delivering order on this rider so status can return to idle.
+    active = client.get(f"/api/riders/{rider_id}/active-orders").json()
+    for item in active:
+        cancelled = client.post(
+            f"/api/orders/{item['id']}/cancel?auto_dispatch=false"
+        )
+        assert cancelled.status_code == 200
+        assert cancelled.json()["status"] == "cancelled"
+
+    after = client.get(f"/api/riders/{rider_id}").json()
+    assert after["status"] == "idle"
+    assert after["active_order_count"] == 0
+
+
 def test_greedy_and_ga_modes(client: TestClient) -> None:
     create = client.post(
         "/api/orders",

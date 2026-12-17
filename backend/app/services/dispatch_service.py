@@ -300,13 +300,16 @@ class DispatchService:
         ready_at = now
         if order.estimated_prep_minutes is not None:
             ready_at = now + timedelta(minutes=max(0, int(order.estimated_prep_minutes)))
+        due_at = order.required_delivery_at
+        if due_at is not None and due_at.tzinfo is None:
+            due_at = due_at.replace(tzinfo=timezone.utc)
         return PlanOrder(
             id=order.id,
             order_no=order.order_no,
             pickup=pickup,
             dropoff=dropoff,
             ready_at=ready_at,
-            due_at=order.required_delivery_at,
+            due_at=due_at,
             merchant_id=order.merchant_id,
         )
 
