@@ -104,8 +104,8 @@ class RouteEvaluator:
         orders: Sequence[PlanOrder],
         now: datetime,
     ) -> EvaluatedPlan:
-        """近邻改进的取送序列仿真。"""
-        stops = self._nearest_neighbor_stops(order_indices, orders, rider.position)
+        """按染色体 priority 顺序做取送插入解码，再仿真时长/超时。"""
+        stops = self._priority_insertion_stops(order_indices, orders, rider.position)
         return self._replay_stops(
             rider=rider,
             stops=stops,
@@ -113,44 +113,61 @@ class RouteEvaluator:
             now=now,
         )
 
-    def _nearest_neighbor_stops(
+    def _priority_insertion_stops(
         self,
         order_indices: Sequence[int],
         orders: Sequence[PlanOrder],
         start: tuple[float, float],
     ) -> list[tuple[int, str]]:
-        """在 precedence 约束下做贪心近邻：未取不送。"""
-        pending_pickups = set(order_indices)
-        pending_dropoffs: set[int] = set()
-        done: set[int] = set()
-        sequence: list[tuple[int, str]] = []
-        x, y = start
+        """
+        按 priority 已排好的 order_indices 逐单插入：
+        在保持同单 P 先于 D 的前提下，选使路径增量最小的插入位置。
+        这样 priority 基因会真实影响适应度（纯近邻会丢掉排列信息）。
+        """
+        if not order_indices:
+            return []
+        route: list[tuple[int, str]] = []
+        for order_idx in order_indices:
+            route = self._best_insert_pd(route, order_idx, orders, start)
+        if not route:
+            return build_stop_sequence(order_indices)
+        return route
 
-        while pending_pickups or pending_dropoffs:
-            candidates: list[tuple[float, int, str]] = []
-            for idx in pending_pickups:
-                px, py = orders[idx].pickup
-                candidates.append((math.hypot(x - px, y - py), idx, "pickup"))
-            for idx in pending_dropoffs:
-                dx, dy = orders[idx].dropoff
-                candidates.append((math.hypot(x - dx, y - dy), idx, "dropoff"))
-            if not candidates:
-                # 理论上不应发生；回退到严格 P-D 对
-                return build_stop_sequence(order_indices)
-            candidates.sort()
-            _, order_idx, kind = candidates[0]
-            sequence.append((order_idx, kind))
-            if kind == "pickup":
-                px, py = orders[order_idx].pickup
-                x, y = px, py
-                pending_pickups.remove(order_idx)
-                pending_dropoffs.add(order_idx)
-            else:
-                dx, dy = orders[order_idx].dropoff
-                x, y = dx, dy
-                pending_dropoffs.remove(order_idx)
-                done.add(order_idx)
-        return sequence
+    def _best_insert_pd(
+        self,
+        route: list[tuple[int, str]],
+        order_idx: int,
+        orders: Sequence[PlanOrder],
+        start: tuple[float, float],
+    ) -> list[tuple[int, str]]:
+        """把一单的 pickup/dropoff 插入现有路线，枚举合法位置取最短。"""
+        n = len(route)
+        best: list[tuple[int, str]] | None = None
+        best_len: float | None = None
+        for pick_pos in range(n + 1):
+            for drop_pos in range(pick_pos + 1, n + 2):
+                candidate = list(route)
+                candidate.insert(pick_pos, (order_idx, "pickup"))
+                candidate.insert(drop_pos, (order_idx, "dropoff"))
+                length = self._path_length(candidate, orders, start)
+                if best_len is None or length < best_len:
+                    best_len = length
+                    best = candidate
+        return best if best is not None else build_stop_sequence([order_idx])
+
+    @staticmethod
+    def _path_length(
+        stops: Sequence[tuple[int, str]],
+        orders: Sequence[PlanOrder],
+        start: tuple[float, float],
+    ) -> float:
+        x, y = start
+        total = 0.0
+        for order_idx, kind in stops:
+            target = orders[order_idx].pickup if kind == "pickup" else orders[order_idx].dropoff
+            total += math.hypot(x - target[0], y - target[1])
+            x, y = target
+        return total
 
     def _replay_stops(
         self,

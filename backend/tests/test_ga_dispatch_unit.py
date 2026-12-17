@@ -131,3 +131,61 @@ def test_empty_inputs_return_empty() -> None:
     solver = GeneticPDPTWSolver(GeneticConfig(population_size=8, generations=2, seed=0))
     assert solver.plan([], _riders_two()) == []
     assert solver.plan(_orders_two_tight(), []) == []
+
+
+def test_priority_genes_affect_fitness() -> None:
+    """同分配、不同 priority 必须能改变路线成本（回归：近邻解码曾丢掉排列）。"""
+    now = datetime(2026, 12, 17, 4, 0, tzinfo=timezone.utc)
+    orders = [
+        PlanOrder(
+            id=1,
+            order_no="A",
+            pickup=(0.0, 0.0),
+            dropoff=(200.0, 0.0),
+            ready_at=now,
+            due_at=now + timedelta(minutes=60),
+        ),
+        PlanOrder(
+            id=2,
+            order_no="B",
+            pickup=(10.0, 0.0),
+            dropoff=(10.0, 200.0),
+            ready_at=now,
+            due_at=now + timedelta(minutes=60),
+        ),
+        PlanOrder(
+            id=3,
+            order_no="C",
+            pickup=(20.0, 0.0),
+            dropoff=(20.0, 100.0),
+            ready_at=now,
+            due_at=now + timedelta(minutes=60),
+        ),
+    ]
+    riders = [PlanRider(id=1, name="r", position=(0.0, 0.0))]
+    config = GeneticConfig(speed_units_per_minute=80.0)
+    evaluator = RouteEvaluator(config)
+    score_a = evaluator.evaluate(
+        Chromosome(assignment=(0, 0, 0), priority=(0, 1, 2)),
+        orders,
+        riders,
+        now=now,
+    ).fitness.score
+    score_b = evaluator.evaluate(
+        Chromosome(assignment=(0, 0, 0), priority=(2, 1, 0)),
+        orders,
+        riders,
+        now=now,
+    ).fitness.score
+    assert score_a != score_b
+
+
+def test_plan_mode_aliases_genetic() -> None:
+    service = DispatchService.__new__(DispatchService)
+    service._genetic_config = GeneticConfig(population_size=8, generations=3, seed=3)
+    now = datetime(2026, 12, 17, 4, 0, tzinfo=timezone.utc)
+    via_ga = service.plan(_orders_two_tight(), _riders_two(), mode="ga", now=now)
+    via_genetic = service.plan(
+        _orders_two_tight(), _riders_two(), mode="genetic", now=now
+    )
+    assert len(via_ga) == len(via_genetic) == 2

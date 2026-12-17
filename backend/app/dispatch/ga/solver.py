@@ -17,8 +17,8 @@ from app.dispatch.types import Assignment, PlanMerchant, PlanOrder, PlanRider
 
 class GeneticPDPTWSolver(DispatchPlanner):
     """
-    搜索型调度：染色体编码「订单→骑手」与优先级；
-    适应度 = 超时单数 × 大权重 + 总配送时长（+ 轻负载惩罚）。
+    搜索型调度：染色体编码「订单→骑手」与优先级（插入序）；
+    解码为 precedence 合法取送路线；适应度 = 超时单数 × 大权重 + 总配送时长（+ 轻负载惩罚）。
     """
 
     def __init__(self, config: GeneticConfig | None = None) -> None:

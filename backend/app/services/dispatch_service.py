@@ -184,9 +184,19 @@ class DispatchService:
     def _to_plan_order(self, order: Order, *, now: datetime) -> PlanOrder:
         pickup = self._pickup_point(order)
         dropoff = self._dropoff_point(order)
+        # Prep starts at merchant accept; we lack accepted_at, so approximate from
+        # created_at. Never restart the full prep window from dispatch `now`
+        # (that inflated waits on delayed replan and false overtime).
         ready_at = now
         if order.estimated_prep_minutes is not None:
-            ready_at = now + timedelta(minutes=max(0, int(order.estimated_prep_minutes)))
+            base = order.created_at
+            if base.tzinfo is None:
+                base = base.replace(tzinfo=timezone.utc)
+            else:
+                base = base.astimezone(timezone.utc)
+            ready_at = base + timedelta(minutes=max(0, int(order.estimated_prep_minutes)))
+            if ready_at < now:
+                ready_at = now
         return PlanOrder(
             id=order.id,
             order_no=order.order_no,
