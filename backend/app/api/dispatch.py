@@ -1,4 +1,4 @@
-"""调度 REST：规则保底 / 贪心基线；遗传占位。"""
+"""调度 REST：规则保底 / 贪心基线 / 遗传 PDPTW。"""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from app.services.dispatch_service import DispatchService
 class DispatchRunRequest(BaseModel):
     strategy: str = Field(
         default="rules_fallback",
-        description="策略名：rules_fallback | greedy | genetic",
+        description="策略名：rules_fallback | greedy | genetic（ga）",
     )
 
 

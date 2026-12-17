@@ -78,7 +78,7 @@ docker compose down
 | 订单列表 / 下单 | `GET/POST /api/orders` |
 | 商家接单 | `POST /api/orders/{id}/accept` |
 | 商家 / 骑手目录 | `GET /api/merchants`、`GET /api/riders` |
-| 规则派单 | `POST /api/dispatch/run`（`rules_fallback`；`greedy` 可用；`genetic` 仍占位） |
+| 规则/贪心/遗传派单 | `POST /api/dispatch/run`（`rules_fallback` | `greedy` | `genetic`） |
 
 API 客户端封装在 `frontend/src/api/`（`TakeawayApiClient` 类）。
 
