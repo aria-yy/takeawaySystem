@@ -20,6 +20,8 @@ export type Order = {
   progress: number
   merchantId?: number
   riderId?: number
+  /** API `is_overdue`；有值时优先于 eta/due 本地推断 */
+  overdue?: boolean
 }
 
 export type Rider = {

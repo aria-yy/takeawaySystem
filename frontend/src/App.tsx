@@ -25,8 +25,6 @@ import {
   type StrategyKey,
 } from './strategyCompare'
 import {
-  assignByGreedy,
-  assignByRules,
   orderLabel,
   orders as seedOrders,
   riders as seedRiders,
@@ -159,9 +157,13 @@ export default function App() {
       })))
       setFleetRiders(riders.map(mapApiRider))
       setLoadError('')
-      // Stream C `/api/simulation/map` 合入后会显示种子与网格尺寸；未就绪则静默
+      // Stream C `/api/simulation/status`：种子 + 网格；未就绪则静默
       setSimApiNote(simState
-        ? `仿真种子 ${simState.seed ?? '—'} · ${simState.width}×${simState.height}`
+        ? [
+            `仿真种子 ${simState.seed ?? '—'}`,
+            `${simState.width}×${simState.height}`,
+            simState.order_count != null ? `${simState.order_count} 单` : null,
+          ].filter(Boolean).join(' · ')
         : '')
       setSelectedId(current => {
         if (current && mapped.some(order => order.id === current)) return current
@@ -198,12 +200,13 @@ export default function App() {
     return () => window.removeEventListener('keydown', escape)
   }, [])
 
-  function showRoute(item: Order) {
+  function showRoute(item: Order, options?: { keepWide?: boolean }) {
     setQuery('')
     setFilter('全部')
     setSelectedId(item.id)
     setView('调度地图')
-    setWide(false)
+    // 大屏内点其它骑手应停留在大屏；从订单/骑手页进入则退出大屏
+    if (!options?.keepWide) setWide(false)
   }
 
   function applySimSnapshot() {
@@ -310,11 +313,13 @@ export default function App() {
     orders: Order[],
     notes: string[],
     source: '实测' | '干跑' | '占位' = '实测',
+    /** 派单会改待派池：丢掉其它策略的旧对比结果，避免实验卡显示过期干跑 */
+    replaceOthers = false,
   ) {
-    setRunResults(current => ({
-      ...current,
-      [strategy]: { metrics: computeMetrics(orders), notes, source },
-    }))
+    const entry = { metrics: computeMetrics(orders), notes, source }
+    setRunResults(current => (replaceOthers
+      ? { [strategy]: entry }
+      : { ...current, [strategy]: entry }))
   }
 
   async function handleAssign(strategy: StrategyKey) {
@@ -326,10 +331,13 @@ export default function App() {
         rememberRun(strategy, placeholder.orders, placeholder.notes, '占位')
         return
       }
-      const result = strategy === 'greedy' ? assignByGreedy(book) : assignByRules(book)
-      setBook(result.orders)
-      setRuleNotes(result.notes)
-      rememberRun(strategy, result.orders, result.notes, '实测')
+      // 用 strategyCompare 干跑写回：会估算 eta，指标条/实验卡才有超时率与配送时长
+      const preview = strategy === 'greedy'
+        ? previewGreedy(book, fleetRiders)
+        : previewRules(book, fleetRiders)
+      setBook(preview.orders)
+      setRuleNotes(preview.notes)
+      rememberRun(strategy, preview.orders, preview.notes, '实测', true)
       return
     }
     setBusy(true)
@@ -339,7 +347,16 @@ export default function App() {
       setRuleNotes(notes)
       await refreshApi(true)
       const ordersNow = await apiClient.listOrders().then(mapApiOrders).catch(() => book)
-      rememberRun(strategy, ordersNow, notes, strategy === 'genetic' && result.assigned === 0 ? '占位' : '实测')
+      const returned = (result.strategy || strategy).toLowerCase()
+      const isGaPlaceholder = (returned === 'ga' || returned === 'genetic' || strategy === 'genetic')
+        && result.assigned === 0
+      rememberRun(
+        strategy,
+        ordersNow,
+        notes,
+        isGaPlaceholder ? '占位' : '实测',
+        !isGaPlaceholder,
+      )
     } catch (error) {
       setRuleNotes([error instanceof ApiError ? error.detail : '派单失败'])
     } finally {
@@ -509,7 +526,7 @@ export default function App() {
             order={active}
             fleet={book}
             riders={fleetRiders}
-            onSelect={showRoute}
+            onSelect={item => showRoute(item, { keepWide: wide })}
             wide={wide}
             showMetrics={wide}
           /> :

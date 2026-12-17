@@ -7,8 +7,39 @@ import type {
   DispatchCompareResult,
   DispatchRunResult,
   DispatchStrategy,
+  SimulationGridMap,
   SimulationMapState,
+  SimulationStatus,
 } from './types'
+
+function normalizeSimulationState(
+  payload: SimulationStatus | SimulationGridMap | SimulationMapState | null | undefined,
+): SimulationMapState | null {
+  if (!payload || typeof payload !== 'object') return null
+  // status：{ seed, map: { width, height, ... }, counts... }
+  if ('map' in payload && payload.map && typeof payload.map === 'object') {
+    const status = payload as SimulationStatus
+    return {
+      width: status.map.width,
+      height: status.map.height,
+      margin: status.map.margin,
+      px_per_km_step: status.map.px_per_km_step,
+      seed: status.seed ?? null,
+      merchant_count: status.merchant_count,
+      rider_count: status.rider_count,
+      order_count: status.order_count,
+      pending_accept: status.pending_accept,
+      pending_dispatch: status.pending_dispatch,
+      delivering: status.delivering,
+    }
+  }
+  // map 或已扁平化：需要 width/height
+  if ('width' in payload && 'height' in payload
+    && typeof payload.width === 'number' && typeof payload.height === 'number') {
+    return payload as SimulationMapState
+  }
+  return null
+}
 
 export class ApiError extends Error {
   readonly status: number
@@ -74,7 +105,7 @@ export class TakeawayApiClient {
 
   /**
    * 策略对比。后端若尚未提供 `/dispatch/compare`，返回 null（由前端干跑兜底）。
-   * TODO: Stream A/B 落地 compare/dry-run 后移除此分支。
+   * 可用替代：对 greedy/rules/ga 分别 `POST /dispatch/run`（apply:false）或前端干跑。
    */
   async compareDispatch(): Promise<DispatchCompareResult | null> {
     try {
@@ -91,19 +122,23 @@ export class TakeawayApiClient {
   }
 
   /**
-   * 仿真网格快照。优先 Stream C 的 `/simulation/map`，再尝试 `/simulation/status`。
-   * 均 404 时返回 null（大屏用本地网格投影）。
+   * 仿真快照。优先 Stream C `/simulation/status`（含 seed + 嵌套 map），
+   * 再回退 `/simulation/map`（仅网格尺寸）。均 404 时返回 null。
    */
   async getSimulationState(): Promise<SimulationMapState | null> {
-    for (const path of ['/simulation/map', '/simulation/status', '/simulation/state']) {
-      try {
-        return await this.request<SimulationMapState>(path)
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 404) continue
-        throw error
-      }
+    try {
+      const status = await this.request<SimulationStatus>('/simulation/status')
+      return normalizeSimulationState(status)
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) throw error
     }
-    return null
+    try {
+      const map = await this.request<SimulationGridMap>('/simulation/map')
+      return normalizeSimulationState(map)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null
+      throw error
+    }
   }
 
   /**
@@ -111,10 +146,15 @@ export class TakeawayApiClient {
    */
   async seedSimulation(seed?: number | string): Promise<SimulationMapState | null> {
     try {
-      return await this.request<SimulationMapState>('/simulation/seed', {
-        method: 'POST',
-        body: JSON.stringify(seed == null ? {} : { seed }),
-      })
+      const result = await this.request<{ status?: SimulationStatus } & SimulationMapState>(
+        '/simulation/seed',
+        {
+          method: 'POST',
+          body: JSON.stringify(seed == null ? {} : { seed: Number(seed) }),
+        },
+      )
+      if (result.status) return normalizeSimulationState(result.status)
+      return normalizeSimulationState(result)
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
         return null

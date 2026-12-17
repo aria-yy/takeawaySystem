@@ -25,7 +25,10 @@ export function computeMetrics(orders: Order[]): DispatchMetrics {
   const pendingDispatch = orders.filter(order => order.stage === '待派单').length
   const delivering = orders.filter(order => order.stage === '配送中').length
   const withEta = orders.filter(order => order.eta && order.due && order.due !== '—')
-  const lateCount = withEta.filter(order => {
+  const scored = orders.filter(order =>
+    order.overdue != null || (order.eta && order.due && order.due !== '—'))
+  const lateCount = scored.filter(order => {
+    if (order.overdue != null) return order.overdue
     const eta = parseClock(order.eta)
     const due = parseClock(order.due)
     return eta != null && due != null && eta > due
@@ -51,7 +54,7 @@ export function computeMetrics(orders: Order[]): DispatchMetrics {
     pendingDispatch,
     delivering,
     lateCount,
-    overtimeRate: withEta.length ? lateCount / withEta.length : null,
+    overtimeRate: scored.length ? lateCount / scored.length : null,
     totalKm,
     totalEtaMinutes,
   }
