@@ -14,6 +14,7 @@ from app.api import (
     MerchantRouter,
     OrderRouter,
     RiderRouter,
+    SimulationRouter,
 )
 from app.config import AppSettings, get_settings
 from app.database import DatabaseManager
@@ -60,6 +61,7 @@ class TakeawayApplication:
         app.include_router(RiderRouter(database).router, prefix=prefix)
         app.include_router(MerchantRouter(database).router, prefix=prefix)
         app.include_router(DispatchRouter(database).router, prefix=prefix)
+        app.include_router(SimulationRouter(database).router, prefix=prefix)
         return app
 
     def create(self) -> FastAPI:

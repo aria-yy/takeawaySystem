@@ -20,6 +20,8 @@ class DatabaseManager:
         self._settings = settings
         self._engine: Optional[Engine] = None
         self._session_factory: Optional[sessionmaker[Session]] = None
+        # 进程内记住最近一次仿真 seed，供 GET /api/simulation/status 展示
+        self.last_simulation_seed: Optional[int] = None
 
     @property
     def engine(self) -> Engine:
