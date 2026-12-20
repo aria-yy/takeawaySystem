@@ -19,6 +19,84 @@ takeawaySystem/
   deploy/            # 生产 Nginx 示例（可选）
   docs/
 ```
+## Docker Compose 一键部署
+
+### 1. 运行环境
+
+- Docker Desktop 或 Docker Engine
+- Docker Compose
+- 可用的 8080、8000、5432 端口
+
+项目使用 Docker 多阶段构建自动安装和编译前端依赖，
+本地运行时无需额外安装 Node.js、Python 或 PostgreSQL。
+
+### 2. 获取项目
+
+```bash
+git clone https://github.com/aria-yy/takeawaySystem.git
+cd takeawaySystem
+```
+
+### 3. 一键启动
+
+在项目根目录执行：
+
+```bash
+docker compose up --build -d --wait
+```
+
+首次启动需要下载镜像、安装依赖并构建项目，请等待构建完成。
+
+### 4. 访问系统
+
+| 服务 | 访问地址 |
+|---|---|
+| 外卖智能调度系统 | http://localhost:8080 |
+| FastAPI 接口文档 | http://localhost:8000/docs |
+| 后端健康检查 | http://localhost:8000/health |
+| 前端代理健康检查 | http://localhost:8080/health |
+
+### 5. 查看运行状态
+
+```bash
+docker compose ps
+```
+
+正常情况下应包含以下三个服务。
+
+| 服务 | 功能 |
+|---|---|
+| db | PostgreSQL 数据库 |
+| api | FastAPI 业务接口和智能调度算法 |
+| web | React 前端及 Nginx 反向代理 |
+
+### 6. 查看日志
+
+```bash
+docker compose logs -f
+```
+
+### 7. 停止服务
+
+```bash
+docker compose down
+```
+
+默认保留数据库数据卷。
+
+### 8. 再次启动
+
+```bash
+docker compose up -d --wait
+```
+
+### 9. 部署架构
+
+前端采用 Node.js 多阶段构建生成静态资源，
+由 Nginx 托管页面并转发 API 请求。
+
+后端采用 FastAPI 提供业务服务和智能调度功能，
+PostgreSQL 负责数据持久化。
 
 ## 快速联调（Docker Compose + Vite）
 

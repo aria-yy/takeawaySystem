@@ -1,0 +1,33 @@
+# Git 版本控制文件
+.git
+.github
+
+# 编辑器配置
+.vscode
+.idea
+
+# 前端依赖和构建结果
+frontend/node_modules
+frontend/dist
+frontend/.vite
+
+# 当前 Web 镜像不需要后端源码和项目文档
+backend
+docs
+
+# Python 缓存
+**/__pycache__
+**/*.pyc
+**/.venv
+
+# 本地环境配置
+**/.env
+**/.env.*
+
+# 日志和缓存
+**/*.log
+**/.cache
+
+# 系统文件
+**/.DS_Store
+**/Thumbs.db
