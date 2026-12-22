@@ -64,12 +64,30 @@ function shanghaiNowMinutes(): number {
 function estimateEta(due: string, toPickup: number, km: number, load: number): string {
   const dueMins = dueMinutes(due)
   if (dueMins == null) return due
-  const now = dueMins - 25
+  // 与 API 对比一样按当前时刻估到达，避免把「要求送达前 25 分钟」当成现在。
+  const now = shanghaiNowMinutes()
   const travel = Math.round(toPickup / 90 * 10 + km * 8 + load * 12)
   const arrive = now + travel
   const h = Math.floor(((arrive % (24 * 60)) + 24 * 60) % (24 * 60) / 60)
   const m = ((arrive % 60) + 60) % 60
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+}
+
+/** 对比卡只统计这一批待派单，不把已在配送中的种子单算进总路程/超时。 */
+function pendingPlanMetrics(source: Order[], planned: Order[]): DispatchMetrics {
+  const pendingIds = new Set(
+    source.filter(order => order.stage === '待派单').map(order => order.id),
+  )
+  const batch = planned.filter(order => pendingIds.has(order.id))
+  const scored = computeMetrics(batch)
+  const snapshot = computeMetrics(source)
+  return {
+    ...snapshot,
+    lateCount: scored.lateCount,
+    overtimeRate: scored.overtimeRate,
+    totalKm: scored.totalKm,
+    totalEtaMinutes: scored.totalEtaMinutes,
+  }
 }
 
 function applyAssignments(
@@ -157,7 +175,7 @@ export function previewGreedy(source: Order[], fleet: Rider[] = seedRiders): Str
     label: '骑手抢单',
     notes,
     orders,
-    metrics: computeMetrics(orders),
+    metrics: pendingPlanMetrics(source, orders),
     assignments,
     dryRun: true,
   }
@@ -236,7 +254,7 @@ export function previewRules(source: Order[], fleet: Rider[] = seedRiders): Stra
     label: '规则保底',
     notes,
     orders,
-    metrics: computeMetrics(orders),
+    metrics: pendingPlanMetrics(source, orders),
     assignments,
     dryRun: true,
   }
@@ -246,7 +264,7 @@ export function previewGeneticPlaceholder(source: Order[]): StrategyPreview {
   return {
     strategy: 'genetic',
     label: '遗传调度',
-    notes: ['仿真模式不能在浏览器里跑遗传算法。请切到 API，点「刷新策略对比」看后端规划，或点「执行遗传调度」写入结果。'],
+    notes: ['仿真模式不能在浏览器里跑遗传算法，点「执行遗传调度」也不会写入。请切到 API，点「刷新策略对比」看后端规划，再点「执行遗传调度」落地。'],
     orders: source,
     metrics: {
       orderCount: source.length,

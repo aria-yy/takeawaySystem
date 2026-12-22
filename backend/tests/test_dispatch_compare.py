@@ -143,7 +143,7 @@ def test_accept_holds_pending_until_strategy_run() -> None:
     order_id = created.json()["id"]
     accepted = client.post(
         f"/api/orders/{order_id}/accept",
-        json={"estimated_prep_minutes": 12, "auto_dispatch": False},
+        json={"estimated_prep_minutes": 12},
     )
     assert accepted.status_code == 200
     body = accepted.json()

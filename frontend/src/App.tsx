@@ -356,7 +356,7 @@ export default function App() {
       setRuleNotes(preview.notes)
       setAppliedName(modeName(strategy))
       rememberRun(strategy, {
-        metrics: preview.metrics,
+        metrics: runResults[strategy]?.metrics ?? preview.metrics,
         notes: preview.notes,
         assignments: preview.assignments.map(item => ({
           orderNo: item.orderNo,
@@ -365,7 +365,7 @@ export default function App() {
           reason: item.reason,
         })),
         source: '仿真',
-      }, true)
+      })
       return
     }
     setBusy(true)
@@ -379,6 +379,7 @@ export default function App() {
       const orderNo = new globalThis.Map(book.map(order => [order.id, order.orderNo ?? String(order.id)]))
       rememberRun(strategy, {
         // 执行后待派池已空，指标继续沿用刚才对比时同一批待派单的规划结果。
+        // 另外两张卡保留对比结果，方便对照为什么选了这一种。
         metrics: runResults[strategy]?.metrics ?? computeMetrics(ordersNow),
         notes,
         assignments: (result.assignments ?? []).map(item => ({
@@ -388,7 +389,7 @@ export default function App() {
           reason: item.reason ?? '',
         })),
         source: '实测',
-      }, true)
+      })
       setAppliedName(modeName(result.strategy || strategy))
     } catch (error) {
       setRuleNotes([error instanceof ApiError ? error.detail : '派单失败'])
@@ -415,8 +416,8 @@ export default function App() {
         }]),
       ))
       setRuleNotes([
-        '仿真对比是本地干跑，不会请求后端。规则名称与 API 派单一致。',
-        ...previews.flatMap(item => item.notes.slice(0, 1)),
+        '仿真对比是本地干跑，不会请求后端。规则名称与 API 派单一致。指标只统计这一批待派单。',
+        ...previews.flatMap(item => item.notes),
       ])
       return
     }
