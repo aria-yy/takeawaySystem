@@ -16,18 +16,58 @@ permissions:
   contents: read
 
 jobs:
+  refuse-non-main:
+    name: Refuse non-main deploy
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Stop deploy outside main
+        run: |
+          echo "This workflow only deploys refs/heads/main."
+          echo "Current ref: ${GITHUB_REF}"
+          exit 1
+
   deploy:
     name: Build and deploy
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
-      DEPLOY_SHA: ${{ github.sha }}
     steps:
+      - name: Require deploy secrets
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+        run: |
+          set -euo pipefail
+          missing=0
+          if [ -z "${DEPLOY_HOST}" ]; then
+            echo "Missing repository secret: DEPLOY_HOST"
+            missing=1
+          fi
+          if [ -z "${DEPLOY_USER}" ]; then
+            echo "Missing repository secret: DEPLOY_USER"
+            missing=1
+          fi
+          if [ -z "${DEPLOY_SSH_KEY}" ]; then
+            echo "Missing repository secret: DEPLOY_SSH_KEY"
+            missing=1
+          fi
+          if [ -z "${DEPLOY_KNOWN_HOSTS}" ]; then
+            echo "Missing repository secret: DEPLOY_KNOWN_HOSTS"
+            missing=1
+          fi
+          if [ "$missing" -ne 0 ]; then
+            echo "Add the secrets in GitHub Settings, then re-run this workflow on main."
+            exit 1
+          fi
+          if [ -z "${DEPLOY_PORT}" ]; then
+            echo "DEPLOY_PORT is unset; using 22."
+          fi
+          echo "Required deploy secrets are present."
+
       - name: Check out the commit to deploy
         uses: actions/checkout@v4
         with:
@@ -61,32 +101,13 @@ jobs:
           grep -q 'href="/takeaway/' "$index"
           echo "Built index references /takeaway/ assets."
 
-      - name: Require deploy secrets
-        run: |
-          set -euo pipefail
-          missing=0
-          if [ -z "${DEPLOY_HOST}" ]; then
-            echo "Missing repository secret: DEPLOY_HOST"
-            missing=1
-          fi
-          if [ -z "${DEPLOY_USER}" ]; then
-            echo "Missing repository secret: DEPLOY_USER"
-            missing=1
-          fi
-          if [ -z "${DEPLOY_SSH_KEY}" ]; then
-            echo "Missing repository secret: DEPLOY_SSH_KEY"
-            missing=1
-          fi
-          if [ "$missing" -ne 0 ]; then
-            echo "Add the secrets in GitHub Settings, then re-run this workflow on main."
-            exit 1
-          fi
-          if [ -z "${DEPLOY_PORT}" ]; then
-            echo "DEPLOY_PORT is unset; using 22."
-          fi
-          echo "Required deploy secrets are present."
-
       - name: Configure SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
         run: |
           set -euo pipefail
           umask 077
@@ -94,8 +115,16 @@ jobs:
           port="${DEPLOY_PORT:-22}"
           printf '%s\n' "${DEPLOY_SSH_KEY}" > "${HOME}/.ssh/deploy_key"
           chmod 600 "${HOME}/.ssh/deploy_key"
-          ssh-keyscan -p "${port}" -T 15 "${DEPLOY_HOST}" > "${HOME}/.ssh/known_hosts"
+          printf '%s\n' "${DEPLOY_KNOWN_HOSTS}" > "${HOME}/.ssh/known_hosts"
           chmod 644 "${HOME}/.ssh/known_hosts"
+          if [ ! -s "${HOME}/.ssh/known_hosts" ]; then
+            echo "DEPLOY_KNOWN_HOSTS is empty."
+            exit 1
+          fi
+          if ! ssh-keygen -lf "${HOME}/.ssh/known_hosts" >/dev/null; then
+            echo "DEPLOY_KNOWN_HOSTS is not a valid known_hosts file."
+            exit 1
+          fi
           {
             echo "Host takeaway-prod"
             echo "  HostName ${DEPLOY_HOST}"
@@ -107,25 +136,37 @@ jobs:
             echo "  UserKnownHostsFile ${HOME}/.ssh/known_hosts"
           } > "${HOME}/.ssh/config"
           chmod 600 "${HOME}/.ssh/config"
+          echo "Pinned SSH host keys from DEPLOY_KNOWN_HOSTS."
 
       - name: Upload frontend dist
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           incoming="/home/ubuntu/takeaway-dist.incoming.${DEPLOY_SHA}"
-          ssh takeaway-prod "mkdir -p '${incoming}'"
+          ssh takeaway-prod mkdir -p -- "${incoming}"
+          # shellcheck disable=SC2029
           rsync -az --delete -e ssh frontend/dist/ "takeaway-prod:${incoming}/"
           echo "Uploaded frontend dist for ${DEPLOY_SHA}."
 
       - name: Update backend and swap frontend
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           remote_script="/tmp/takeaway-remote-deploy.${DEPLOY_SHA}.sh"
+          # Paths expand on the runner; SHA is a 40-char hex id from github.sha.
+          # shellcheck disable=SC2029
           scp .github/scripts/takeaway-remote-deploy.sh "takeaway-prod:${remote_script}"
-          ssh takeaway-prod "bash '${remote_script}' '${DEPLOY_SHA}'"
-          ssh takeaway-prod "rm -f '${remote_script}'"
+          # shellcheck disable=SC2029
+          ssh takeaway-prod bash "${remote_script}" "${DEPLOY_SHA}"
+          # shellcheck disable=SC2029
+          ssh takeaway-prod rm -f -- "${remote_script}"
           echo "Remote deploy steps finished for ${DEPLOY_SHA}."
 
       - name: Health-check the public site
+        env:
+          DEPLOY_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
 
