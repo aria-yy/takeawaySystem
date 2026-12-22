@@ -92,6 +92,25 @@ COMPARE_RELATIONSHIP = (
     "优先级只存在于规则保底内部，用来决定这一单派给谁。"
 )
 
+# 与前端 ruleCopy 共用的中文规则名。派单说明写给操作者看，不把英文分支键露出去。
+BRANCH_LABELS: dict[str, str] = {
+    "urgent": "临近超时",
+    "batch_merchant": "同店拼单",
+    "load_balance": "负载均衡",
+    "greedy_nearest": "骑手抢单",
+    "ga": "遗传调度",
+}
+
+
+def note_detail(branch: str, reason: str, mode: str) -> str:
+    detail = reason or mode
+    label = BRANCH_LABELS.get(branch)
+    if not label:
+        return detail
+    if detail.startswith(label):
+        return detail
+    return f"{label}：{detail}"
+
 
 class DispatchService:
     """派单入口：DB 感知 → plan → 写回执行。"""
@@ -538,10 +557,9 @@ class DispatchService:
             if order is None or rider is None:
                 continue
             due = _due_clock(order.required_delivery_at)
-            detail = item.reason or mode
-            branch = f"{item.branch}: " if item.branch else ""
+            detail = note_detail(item.branch, item.reason, mode)
             notes.append(
                 f"#{order.order_no} 要求 {due} 前送达，派给{rider.name}"
-                f"（{branch}{detail}）"
+                f"（{detail}）"
             )
         return notes

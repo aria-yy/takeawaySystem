@@ -70,10 +70,22 @@ def test_compare_explains_alternatives_without_writing() -> None:
         if row["strategy"] == "rules":
             assert all(item["branch"] for item in row["assignments"])
             assert "优先级" in row["explanation"]
+            assert "同店拼单" in row["explanation"]
+            assert any(
+                name in note
+                for note in row["notes"]
+                for name in ("临近超时", "同店拼单", "负载均衡")
+            )
         if row["strategy"] == "greedy":
             assert all(item["branch"] == "greedy_nearest" for item in row["assignments"])
+            assert all("骑手抢单" in note for note in row["notes"])
         if row["strategy"] == "ga":
             assert all(item["branch"] == "ga" for item in row["assignments"])
+            assert all("遗传调度" in note for note in row["notes"])
+        joined = "\n".join(row["notes"])
+        assert "batch_merchant" not in joined
+        assert "load_balance" not in joined
+        assert "greedy_nearest" not in joined
 
     after = client.get("/api/orders/pending-pool")
     assert {item["id"] for item in after.json()} == {item["id"] for item in pending_before}
