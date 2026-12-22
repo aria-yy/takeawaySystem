@@ -92,5 +92,6 @@ class OrderMapper:
             x0, y0 = route[index - 1]
             x1, y1 = route[index]
             total_px += math.hypot(x1 - x0, y1 - y0)
-        # 与前端 scenario.createOrder 一致：约 90 示意像素 ≈ 0.1 km 步进
-        return round(total_px / 90) / 10
+        # 江湾示意图比例：约 260 像素 = 1 km。
+        # 种子 #1033 五点沿街路线约 597 px，对应样稿 2.3 km；旧公式 /90 会显示成 0.7 km。
+        return round(total_px / 260.0, 1)

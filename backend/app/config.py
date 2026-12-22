@@ -26,8 +26,9 @@ class AppSettings(BaseSettings):
     )
     database_echo: bool = False
 
-    # Auto-assign when an order enters the pending pool or a rider state changes.
-    auto_dispatch: bool = True
+    # 默认关闭：商家接单只进入待派池，由实验页选择策略后再派。
+    # 设 AUTO_DISPATCH=true 时，接单/完成/取消仍会按默认策略自动重规划。
+    auto_dispatch: bool = False
     dispatch_default_mode: str = "rules"
     dispatch_urgent_within_minutes: int = 20
 

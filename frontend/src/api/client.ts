@@ -1,11 +1,14 @@
 import type {
+  AcceptOrderResult,
   ApiMerchant,
   ApiOrder,
   ApiOrderCreate,
   ApiOrderStatus,
   ApiRider,
+  DemoResetResult,
   DispatchCompareResult,
   DispatchRunResult,
+  DispatchStatus,
   DispatchStrategy,
   SimulationGridMap,
   SimulationMapState,
@@ -81,10 +84,14 @@ export class TakeawayApiClient {
     })
   }
 
-  async acceptOrder(orderId: number, estimatedPrepMinutes: number): Promise<ApiOrder> {
-    return this.request<ApiOrder>(`/orders/${orderId}/accept`, {
+  async acceptOrder(orderId: number, estimatedPrepMinutes: number): Promise<AcceptOrderResult> {
+    // 实验流程要求接单后停在待派单，由用户在实验页选择策略。
+    return this.request<AcceptOrderResult>(`/orders/${orderId}/accept`, {
       method: 'POST',
-      body: JSON.stringify({ estimated_prep_minutes: estimatedPrepMinutes }),
+      body: JSON.stringify({
+        estimated_prep_minutes: estimatedPrepMinutes,
+        auto_dispatch: false,
+      }),
     })
   }
 
@@ -99,7 +106,23 @@ export class TakeawayApiClient {
   async runDispatch(strategy: DispatchStrategy | string = 'rules_fallback'): Promise<DispatchRunResult> {
     return this.request<DispatchRunResult>('/dispatch/run', {
       method: 'POST',
-      body: JSON.stringify({ strategy }),
+      body: JSON.stringify({ strategy, apply: true }),
+    })
+  }
+
+  async dispatchStatus(): Promise<DispatchStatus | null> {
+    try {
+      return await this.request<DispatchStatus>('/dispatch/status')
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null
+      throw error
+    }
+  }
+
+  async resetDemo(confirm = true): Promise<DemoResetResult> {
+    return this.request<DemoResetResult>('/demo/reset', {
+      method: 'POST',
+      body: JSON.stringify({ confirm }),
     })
   }
 

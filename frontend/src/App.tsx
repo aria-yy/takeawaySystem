@@ -14,9 +14,11 @@ import { DispatchMap } from './DispatchMap'
 import { PlaceOrder } from './PlaceOrder'
 import { MerchantDesk } from './MerchantDesk'
 import { RiderDesk } from './RiderDesk'
-import { ExperimentDesk } from './ExperimentDesk'
+import { ExperimentDesk, type StrategyRunResult } from './ExperimentDesk'
 import { ApiError, apiClient, mapApiOrders, mapApiRider } from './api'
-import { computeMetrics, type DispatchMetrics } from './metrics'
+import { withAtlasRoute } from './atlas'
+import { computeMetrics } from './metrics'
+import { modeName } from './ruleCopy'
 import {
   previewAllStrategies,
   previewGeneticPlaceholder,
@@ -112,7 +114,7 @@ export default function App() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('全部')
   const [mode, setMode] = useState<DataMode>(readMode)
-  const [book, setBook] = useState<Order[]>(mode === 'sim' ? seedOrders : [])
+  const [book, setBook] = useState<Order[]>(mode === 'sim' ? seedOrders.map(withAtlasRoute) : [])
   const [shopPlaces, setShopPlaces] = useState<Place[]>(seedShops)
   const [fleetRiders, setFleetRiders] = useState<Rider[]>(seedRiders)
   const [selectedId, setSelectedId] = useState<number | undefined>(seedOrders[0]?.id)
@@ -122,11 +124,8 @@ export default function App() {
   const [loading, setLoading] = useState(mode === 'api')
   const [busy, setBusy] = useState(false)
   const [lastStrategy, setLastStrategy] = useState<StrategyKey | null>(null)
-  const [runResults, setRunResults] = useState<Partial<Record<StrategyKey, {
-    metrics: DispatchMetrics
-    notes: string[]
-    source: '实测' | '干跑' | '占位'
-  }>>>({})
+  const [appliedName, setAppliedName] = useState<string | null>(null)
+  const [runResults, setRunResults] = useState<Partial<Record<StrategyKey, StrategyRunResult>>>({})
   const [simApiNote, setSimApiNote] = useState('')
   const modeRef = useRef(mode)
   modeRef.current = mode
@@ -140,16 +139,18 @@ export default function App() {
   const refreshApi = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
     try {
-      const [orders, merchants, riders, simState] = await Promise.all([
+      const [orders, merchants, riders, simState, dispatchState] = await Promise.all([
         apiClient.listOrders(),
         apiClient.listMerchants(),
         apiClient.listRiders(),
         apiClient.getSimulationState().catch(() => null),
+        apiClient.dispatchStatus().catch(() => null),
       ])
       // 切换到仿真后，忽略仍在飞行中的 API 响应，避免覆盖本地样例。
       if (modeRef.current !== 'api') return
-      const mapped = mapApiOrders(orders)
+      const mapped = mapApiOrders(orders).map(withAtlasRoute)
       setBook(mapped)
+      if (dispatchState?.last_applied_name) setAppliedName(dispatchState.last_applied_name)
       setShopPlaces(merchants.map(merchant => ({
         id: merchant.id,
         name: merchant.name,
@@ -210,15 +211,17 @@ export default function App() {
   }
 
   function applySimSnapshot() {
-    setBook(seedOrders)
+    const demo = seedOrders.map(withAtlasRoute)
+    setBook(demo)
     setShopPlaces(seedShops)
     setFleetRiders(seedRiders)
-    setSelectedId(seedOrders[0]?.id)
+    setSelectedId(demo[0]?.id)
     setMerchantShop(seedShops[0].name)
     setLoadError('')
     setLoading(false)
     setRuleNotes([])
     setRunResults({})
+    setAppliedName(null)
     setSimApiNote('')
   }
 
@@ -232,6 +235,7 @@ export default function App() {
     setMode(next)
     setRuleNotes([])
     setRunResults({})
+    setAppliedName(null)
     if (next === 'sim') applySimSnapshot()
   }
 
@@ -253,7 +257,7 @@ export default function App() {
         route: [draft.point, draft.drop],
         km: Math.round(Math.hypot(draft.drop[0] - draft.point[0], draft.drop[1] - draft.point[1]) / 90) / 10,
       }
-      setBook([order, ...book])
+      setBook([withAtlasRoute(order), ...book])
       return order
     }
     setBusy(true)
@@ -297,9 +301,14 @@ export default function App() {
     }
     setBusy(true)
     try {
-      await apiClient.acceptOrder(id, prep)
+      const accepted = await apiClient.acceptOrder(id, prep)
       if (modeRef.current !== 'api') return
       await refreshApi(true)
+      if (accepted.dispatch_notes?.length) {
+        setRuleNotes(accepted.dispatch_notes)
+      } else {
+        setRuleNotes([`#${accepted.order_no} 已接单，当前为待派单。请到实验页选择一种策略再执行。`])
+      }
     } catch (error) {
       if (modeRef.current !== 'api') return
       setLoadError(error instanceof ApiError ? error.detail : '接单失败')
@@ -308,15 +317,19 @@ export default function App() {
     }
   }
 
+  function strategyKeyOf(value: string): StrategyKey | null {
+    const key = value.toLowerCase()
+    if (key === 'greedy' || key === 'grab') return 'greedy'
+    if (key === 'rules' || key === 'rules_fallback' || key === 'rule') return 'rules_fallback'
+    if (key === 'ga' || key === 'genetic') return 'genetic'
+    return null
+  }
+
   function rememberRun(
     strategy: StrategyKey,
-    orders: Order[],
-    notes: string[],
-    source: '实测' | '干跑' | '占位' = '实测',
-    /** 派单会改待派池：丢掉其它策略的旧对比结果，避免实验卡显示过期干跑 */
+    entry: StrategyRunResult,
     replaceOthers = false,
   ) {
-    const entry = { metrics: computeMetrics(orders), notes, source }
     setRunResults(current => (replaceOthers
       ? { [strategy]: entry }
       : { ...current, [strategy]: entry }))
@@ -328,16 +341,31 @@ export default function App() {
       if (strategy === 'genetic') {
         const placeholder = previewGeneticPlaceholder(book)
         setRuleNotes(placeholder.notes)
-        rememberRun(strategy, placeholder.orders, placeholder.notes, '占位')
+        rememberRun(strategy, {
+          metrics: placeholder.metrics,
+          notes: placeholder.notes,
+          assignments: [],
+          source: '占位',
+        })
         return
       }
-      // 用 strategyCompare 干跑写回：会估算 eta，指标条/实验卡才有超时率与配送时长
       const preview = strategy === 'greedy'
         ? previewGreedy(book, fleetRiders)
         : previewRules(book, fleetRiders)
-      setBook(preview.orders)
+      setBook(preview.orders.map(withAtlasRoute))
       setRuleNotes(preview.notes)
-      rememberRun(strategy, preview.orders, preview.notes, '实测', true)
+      setAppliedName(modeName(strategy))
+      rememberRun(strategy, {
+        metrics: runResults[strategy]?.metrics ?? preview.metrics,
+        notes: preview.notes,
+        assignments: preview.assignments.map(item => ({
+          orderNo: item.orderNo,
+          rider: item.rider,
+          branch: item.branch,
+          reason: item.reason,
+        })),
+        source: '仿真',
+      })
       return
     }
     setBusy(true)
@@ -346,17 +374,23 @@ export default function App() {
       const notes = result.notes.length ? result.notes : [result.message]
       setRuleNotes(notes)
       await refreshApi(true)
-      const ordersNow = await apiClient.listOrders().then(mapApiOrders).catch(() => book)
-      const returned = (result.strategy || strategy).toLowerCase()
-      const isGaPlaceholder = (returned === 'ga' || returned === 'genetic' || strategy === 'genetic')
-        && result.assigned === 0
-      rememberRun(
-        strategy,
-        ordersNow,
+      const ordersNow = await apiClient.listOrders().then(rows => mapApiOrders(rows).map(withAtlasRoute)).catch(() => book)
+      const riderName = new globalThis.Map(fleetRiders.map(rider => [rider.id, rider.name]))
+      const orderNo = new globalThis.Map(book.map(order => [order.id, order.orderNo ?? String(order.id)]))
+      rememberRun(strategy, {
+        // 执行后待派池已空，指标继续沿用刚才对比时同一批待派单的规划结果。
+        // 另外两张卡保留对比结果，方便对照为什么选了这一种。
+        metrics: runResults[strategy]?.metrics ?? computeMetrics(ordersNow),
         notes,
-        isGaPlaceholder ? '占位' : '实测',
-        !isGaPlaceholder,
-      )
+        assignments: (result.assignments ?? []).map(item => ({
+          orderNo: orderNo.get(item.order_id) ?? String(item.order_id),
+          rider: riderName.get(item.rider_id) ?? String(item.rider_id),
+          branch: item.branch ?? '',
+          reason: item.reason ?? '',
+        })),
+        source: '实测',
+      })
+      setAppliedName(modeName(result.strategy || strategy))
     } catch (error) {
       setRuleNotes([error instanceof ApiError ? error.detail : '派单失败'])
     } finally {
@@ -371,33 +405,44 @@ export default function App() {
         previews.map(item => [item.strategy, {
           metrics: item.metrics,
           notes: item.notes,
-          source: item.strategy === 'genetic' ? '占位' : '干跑',
+          assignments: item.assignments.map(row => ({
+            orderNo: row.orderNo,
+            rider: row.rider,
+            branch: row.branch,
+            reason: row.reason,
+          })),
+          source: item.strategy === 'genetic' ? '占位' : '仿真',
+          explanation: item.placeholder,
         }]),
       ))
-      setRuleNotes(previews.flatMap(item => item.notes.slice(0, 1)))
+      setRuleNotes([
+        '仿真对比是本地干跑，不会请求后端。规则名称与 API 派单一致。指标只统计这一批待派单。',
+        ...previews.flatMap(item => item.notes),
+      ])
       return
     }
     setBusy(true)
     try {
       const remote = await apiClient.compareDispatch()
       if (remote?.strategies?.length) {
-        const next: Partial<Record<StrategyKey, {
-          metrics: DispatchMetrics
-          notes: string[]
-          source: '实测' | '干跑' | '占位'
-        }>> = {}
+        const next: Partial<Record<StrategyKey, StrategyRunResult>> = {}
         for (const row of remote.strategies) {
-          const key = (row.strategy === 'rules' || row.strategy === 'rule'
-            ? 'rules_fallback'
-            : row.strategy === 'ga' ? 'genetic' : row.strategy) as StrategyKey
-          if (key !== 'greedy' && key !== 'rules_fallback' && key !== 'genetic') continue
+          const key = strategyKeyOf(row.ui_key || row.strategy)
+          if (!key) continue
           next[key] = {
             notes: row.notes ?? [],
             source: '实测',
+            explanation: row.explanation,
+            assignments: (row.assignments ?? []).map(item => ({
+              orderNo: item.order_no,
+              rider: item.rider_name,
+              branch: item.branch ?? '',
+              reason: item.reason ?? '',
+            })),
             metrics: {
               orderCount: book.length,
               pendingAccept: book.filter(o => o.stage === '待接单').length,
-              pendingDispatch: book.filter(o => o.stage === '待派单').length,
+              pendingDispatch: remote.pending_count ?? book.filter(o => o.stage === '待派单').length,
               delivering: book.filter(o => o.stage === '配送中').length,
               lateCount: row.late_count ?? 0,
               overtimeRate: row.overtime_rate ?? null,
@@ -407,25 +452,32 @@ export default function App() {
           }
         }
         setRunResults(next)
-        setRuleNotes(['已使用 POST /api/dispatch/compare 回填指标。'])
+        setRuleNotes([
+          remote.relationship || '已用后端对同一批待派单做规划对比，没有写库。要落地请点某一策略的「执行」。',
+        ])
         return
       }
-      // TODO: 后端 compare 未就绪时，前端干跑 greedy/rules；genetic 占位
-      const greedy = previewGreedy(book, fleetRiders)
-      const rules = previewRules(book, fleetRiders)
-      const genetic = previewGeneticPlaceholder(book)
-      setRunResults({
-        greedy: { metrics: greedy.metrics, notes: greedy.notes, source: '干跑' },
-        rules_fallback: { metrics: rules.metrics, notes: rules.notes, source: '干跑' },
-        genetic: { metrics: genetic.metrics, notes: genetic.notes, source: '占位' },
-      })
-      setRuleNotes([
-        '后端暂无 /api/dispatch/compare，已用前端干跑填充 greedy/rules；遗传请点「执行遗传」走 API。',
-        ...greedy.notes.slice(0, 1),
-        ...rules.notes.slice(0, 1),
-      ])
+      setRuleNotes(['后端没有返回策略对比结果。请确认 API 已包含 POST /api/dispatch/compare。'])
     } catch (error) {
       setRuleNotes([error instanceof ApiError ? error.detail : '策略对比失败'])
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleResetDemo() {
+    if (mode !== 'api') return
+    const ok = window.confirm('恢复演示会覆盖当前库里的商家、骑手和订单，并重新写入江湾种子（含待派单）。确定继续？')
+    if (!ok) return
+    setBusy(true)
+    try {
+      const result = await apiClient.resetDemo(true)
+      setRuleNotes([result.message, `待派单 ${result.pending_dispatch} 笔。`])
+      setRunResults({})
+      setAppliedName(null)
+      await refreshApi(true)
+    } catch (error) {
+      setRuleNotes([error instanceof ApiError ? error.detail : '演示重置失败'])
     } finally {
       setBusy(false)
     }
@@ -491,9 +543,12 @@ export default function App() {
           notes={ruleNotes}
           busy={busy}
           lastStrategy={lastStrategy}
+          appliedName={appliedName}
+          mode={mode}
           runResults={runResults}
           onAssign={strategy => { void handleAssign(strategy) }}
           onCompare={() => { void handleCompare() }}
+          onResetDemo={() => { void handleResetDemo() }}
         />}
         {view === '调度地图' && <main className="dispatch">
           {!wide && <aside className="queue">
