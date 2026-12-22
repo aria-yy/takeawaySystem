@@ -1,0 +1,180 @@
+# Push to main (or a manual run on main) rebuilds the frontend on the GitHub
+# runner, then updates the production API and static files over SSH.
+# This file does nothing until it is merged to main. Pull requests never deploy.
+name: Deploy Takeaway
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: takeaway-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Build and deploy
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_SHA: ${{ github.sha }}
+    steps:
+      - name: Check out the commit to deploy
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend on the runner
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          npm ci
+          # vite.config.ts already defaults to /takeaway/; pass it explicitly.
+          npm run build -- --base=/takeaway/
+
+      - name: Check built index uses /takeaway/ assets
+        run: |
+          set -euo pipefail
+          index=frontend/dist/index.html
+          test -f "$index"
+          if grep -Eq '(src|href)="/(assets/|favicon\.svg|jiangwan\.svg)' "$index"; then
+            echo "Built index still references root-absolute assets."
+            exit 1
+          fi
+          grep -q 'src="/takeaway/assets/' "$index"
+          grep -q 'href="/takeaway/' "$index"
+          echo "Built index references /takeaway/ assets."
+
+      - name: Require deploy secrets
+        run: |
+          set -euo pipefail
+          missing=0
+          if [ -z "${DEPLOY_HOST}" ]; then
+            echo "Missing repository secret: DEPLOY_HOST"
+            missing=1
+          fi
+          if [ -z "${DEPLOY_USER}" ]; then
+            echo "Missing repository secret: DEPLOY_USER"
+            missing=1
+          fi
+          if [ -z "${DEPLOY_SSH_KEY}" ]; then
+            echo "Missing repository secret: DEPLOY_SSH_KEY"
+            missing=1
+          fi
+          if [ "$missing" -ne 0 ]; then
+            echo "Add the secrets in GitHub Settings, then re-run this workflow on main."
+            exit 1
+          fi
+          if [ -z "${DEPLOY_PORT}" ]; then
+            echo "DEPLOY_PORT is unset; using 22."
+          fi
+          echo "Required deploy secrets are present."
+
+      - name: Configure SSH
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "${HOME}/.ssh"
+          port="${DEPLOY_PORT:-22}"
+          printf '%s\n' "${DEPLOY_SSH_KEY}" > "${HOME}/.ssh/deploy_key"
+          chmod 600 "${HOME}/.ssh/deploy_key"
+          ssh-keyscan -p "${port}" -T 15 "${DEPLOY_HOST}" > "${HOME}/.ssh/known_hosts"
+          chmod 644 "${HOME}/.ssh/known_hosts"
+          {
+            echo "Host takeaway-prod"
+            echo "  HostName ${DEPLOY_HOST}"
+            echo "  User ${DEPLOY_USER}"
+            echo "  Port ${port}"
+            echo "  IdentityFile ${HOME}/.ssh/deploy_key"
+            echo "  IdentitiesOnly yes"
+            echo "  StrictHostKeyChecking yes"
+            echo "  UserKnownHostsFile ${HOME}/.ssh/known_hosts"
+          } > "${HOME}/.ssh/config"
+          chmod 600 "${HOME}/.ssh/config"
+
+      - name: Upload frontend dist
+        run: |
+          set -euo pipefail
+          incoming="/home/ubuntu/takeaway-dist.incoming.${DEPLOY_SHA}"
+          ssh takeaway-prod "mkdir -p '${incoming}'"
+          rsync -az --delete -e ssh frontend/dist/ "takeaway-prod:${incoming}/"
+          echo "Uploaded frontend dist for ${DEPLOY_SHA}."
+
+      - name: Update backend and swap frontend
+        run: |
+          set -euo pipefail
+          remote_script="/tmp/takeaway-remote-deploy.${DEPLOY_SHA}.sh"
+          scp .github/scripts/takeaway-remote-deploy.sh "takeaway-prod:${remote_script}"
+          ssh takeaway-prod "bash '${remote_script}' '${DEPLOY_SHA}'"
+          ssh takeaway-prod "rm -f '${remote_script}'"
+          echo "Remote deploy steps finished for ${DEPLOY_SHA}."
+
+      - name: Health-check the public site
+        run: |
+          set -euo pipefail
+
+          wait_http() {
+            local url="$1"
+            local out="$2"
+            local attempt
+            for attempt in $(seq 1 36); do
+              if curl -fsS --max-time 10 -o "${out}" "${url}"; then
+                return 0
+              fi
+              echo "Waiting for ${url} (${attempt}/36)"
+              sleep 5
+            done
+            echo "Health check failed: ${url}"
+            return 1
+          }
+
+          wait_http "https://ariayy.site/health" /tmp/takeaway-health.json
+          python3 - << 'PY'
+          import json
+          from pathlib import Path
+          payload = json.loads(Path("/tmp/takeaway-health.json").read_text())
+          if payload.get("status") != "ok":
+              raise SystemExit(f"Unexpected /health payload status: {payload.get('status')!r}")
+          print("https://ariayy.site/health returned status ok.")
+          PY
+
+          wait_http "https://ariayy.site/api/orders" /tmp/takeaway-orders.json
+          python3 - << 'PY'
+          import json
+          from pathlib import Path
+          payload = json.loads(Path("/tmp/takeaway-orders.json").read_text())
+          if not isinstance(payload, list):
+              raise SystemExit("https://ariayy.site/api/orders did not return a JSON list.")
+          print(f"https://ariayy.site/api/orders returned {len(payload)} orders.")
+          PY
+
+          wait_http "https://ariayy.site/takeaway/" /tmp/takeaway-index.html
+          if grep -Eq '(src|href)="/(assets/|favicon\.svg|jiangwan\.svg)' /tmp/takeaway-index.html; then
+            echo "Live index still references root-absolute assets."
+            exit 1
+          fi
+          grep -q 'src="/takeaway/assets/' /tmp/takeaway-index.html
+          grep -q 'href="/takeaway/' /tmp/takeaway-index.html
+          echo "Live index references /takeaway/ assets."
+          echo "Deploy finished for ${DEPLOY_SHA}."
+
+      - name: Remove deploy key from the runner
+        if: always()
+        run: |
+          rm -f "${HOME}/.ssh/deploy_key" "${HOME}/.ssh/config" "${HOME}/.ssh/known_hosts"
