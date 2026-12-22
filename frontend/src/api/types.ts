@@ -4,6 +4,7 @@ export type ApiOrderStatus =
   | 'pending_accept'
   | 'pending_dispatch'
   | 'delivering'
+  | 'picked_up'
   | 'delivered'
   | 'cancelled'
 

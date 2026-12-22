@@ -4,7 +4,8 @@ import type { ApiOrder, ApiOrderStatus, ApiRider } from './types'
 const statusToStage: Record<ApiOrderStatus, Stage | null> = {
   pending_accept: '待接单',
   pending_dispatch: '待派单',
-  delivering: '配送中',
+  delivering: '取餐中',
+  picked_up: '配送中',
   delivered: null,
   cancelled: null,
 }

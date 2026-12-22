@@ -79,8 +79,9 @@ class OrderGenerator:
         for index in range(count):
             merchant_index = rng.randrange(len(merchant_points))
             mx, my = merchant_points[merchant_index]
+            merchant_point = (float(mx), float(my))
             pickup = GeoPoint(float(mx), float(my))
-            drop = self._pick_dropoff(rng)
+            drop = self._pick_dropoff(rng, merchant_point)
             item = rng.choice(self._catalog.menu_items)
             due_minutes = rng.randint(35, 90)
             status = rng.choices(statuses, weights=status_w, k=1)[0]
@@ -113,9 +114,45 @@ class OrderGenerator:
             )
         return specs
 
-    def _pick_dropoff(self, rng: random.Random) -> CatalogPlace:
-        if rng.random() < 0.75:
-            return rng.choice(self._catalog.dropoffs)
-        name = rng.choice(self._catalog.extra_dropoff_names)
-        point = self._frame.random_point(rng)
-        return CatalogPlace(name=name, point=point)
+    def _pick_dropoff(
+        self,
+        rng: random.Random,
+        merchant_point: tuple[float, float],
+        *,
+        budget_km: float = 2.0,
+    ) -> CatalogPlace:
+        """就近挑选送达点（美团式分布：绝大多数订单在 3km 路程圈内）。
+
+        - 75% 从目录送达点里选「路程估计 ≤ budget_km」的最近候选之一；
+        - 25% 生成随机的「XX 村/小区」送达点，也限制在商家 budget_km 圈内
+          （替代旧的全图随机撒点——那会产生跨区超长单）。
+        - 边境护栏：lat < 22.516 属皇岗口岸管制区边缘，骑行路网会绕出
+          6~14km 的巨环，随机点一律不允许落入。
+        - 距离用 Haversine × 道路系数估算；无候选时取最近的一个。
+        """
+        from app.dispatch.geo import HaversineDistanceProvider
+
+        provider = HaversineDistanceProvider()
+        border_min_lat = 22.516
+
+        def est(point: GeoPoint) -> float:
+            if point.lat < border_min_lat:
+                return float("inf")  # 边境带直接判为不可用
+            return provider.distance_m(merchant_point, point.as_tuple()) / 1000.0
+
+        in_budget = [place for place in self._catalog.dropoffs if est(place.point) <= budget_km]
+        if rng.random() < 0.75 and in_budget:
+            in_budget.sort(key=lambda place: est(place.point))
+            return rng.choice(in_budget[: max(1, len(in_budget) // 2 + 1)])
+        # 随机送达点：商家附近 budget_km 圈内（经纬度近似偏移：
+        # 0.012° lng ≈ 1.2km、0.010° lat ≈ 1.1km，随 budget 缩放）
+        for _ in range(8):
+            lng_off = rng.uniform(-0.012, 0.012) * (budget_km / 2.4)
+            lat_off = rng.uniform(-0.010, 0.010) * (budget_km / 2.4)
+            point = self._frame.clamp(merchant_point[0] + lng_off, merchant_point[1] + lat_off)
+            if est(point) <= budget_km:
+                name = rng.choice(self._catalog.extra_dropoff_names)
+                return CatalogPlace(name=name, point=point)
+        # 兜底：目录里最近的一个
+        nearest = min(self._catalog.dropoffs, key=lambda place: est(place.point))
+        return nearest
