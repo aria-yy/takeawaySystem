@@ -9,7 +9,7 @@ export type {
   DispatchCompareResult,
   DispatchRunResult,
   DispatchStrategy,
-  SimulationGridMap,
+  SimulationGeoFrame,
   SimulationMapState,
   SimulationStatus,
 } from './types'

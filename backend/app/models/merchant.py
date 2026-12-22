@@ -19,8 +19,8 @@ class Merchant(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     address: Mapped[str] = mapped_column(String(256), nullable=False, default="")
-    grid_x: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    grid_y: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     # Default prep ETA (minutes) used when sensing / accepting without a one-off override.
     typical_prep_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 

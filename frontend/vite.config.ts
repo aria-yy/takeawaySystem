@@ -14,6 +14,8 @@ export default defineConfig({
     include: ['lucide-react', '@astryxdesign/core/TextInput'],
   },
   server: {
+    // 监听所有网卡：同一 Wi-Fi 下手机/其他设备可通过 http://<本机IP>:5173/takeaway/ 访问
+    host: true,
     proxy: {
       // 开发：前端 npm run dev → FastAPI（Compose 或本机 uvicorn）
       '/api': {

@@ -23,8 +23,8 @@ class MerchantService:
         merchant = Merchant(
             name=payload.name,
             address=payload.address,
-            grid_x=payload.grid_x,
-            grid_y=payload.grid_y,
+            lng=payload.lng,
+            lat=payload.lat,
             typical_prep_minutes=payload.typical_prep_minutes,
         )
         self._session.add(merchant)

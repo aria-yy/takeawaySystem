@@ -20,10 +20,10 @@ class OrderCreate(BaseModel):
     pickup_address: str = ""
     dropoff_address: str = ""
     required_delivery_at: Optional[datetime] = None
-    pickup_x: Optional[float] = None
-    pickup_y: Optional[float] = None
-    dropoff_x: Optional[float] = None
-    dropoff_y: Optional[float] = None
+    pickup_lng: Optional[float] = None
+    pickup_lat: Optional[float] = None
+    dropoff_lng: Optional[float] = None
+    dropoff_lat: Optional[float] = None
     route_points: Optional[list[list[float]]] = None
 
 
@@ -49,13 +49,17 @@ class OrderRead(ORMModel):
     dropoff_address: str
     required_delivery_at: Optional[datetime] = None
     estimated_prep_minutes: Optional[int] = None
-    pickup_x: Optional[float] = None
-    pickup_y: Optional[float] = None
-    dropoff_x: Optional[float] = None
-    dropoff_y: Optional[float] = None
+    pickup_lng: Optional[float] = None
+    pickup_lat: Optional[float] = None
+    dropoff_lng: Optional[float] = None
+    dropoff_lat: Optional[float] = None
     route_points: Optional[list[list[float]]] = None
     progress: float = 0.0
     eta_at: Optional[datetime] = None
+    pickup_eta_at: Optional[datetime] = None
     distance_km: float = 0.0
+    # 高德真实路网的路程与耗时；直线降级 / 未派单时为空
+    real_distance_km: Optional[float] = None
+    real_duration_minutes: Optional[float] = None
     is_overdue: bool = False
     created_at: datetime

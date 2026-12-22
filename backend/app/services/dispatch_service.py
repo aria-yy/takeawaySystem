@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence
 from zoneinfo import ZoneInfo
@@ -19,6 +19,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.dispatch.ga import GeneticConfig, GeneticPDPTWSolver
+from app.dispatch.ga.chromosome import Chromosome
+from app.dispatch.geo import HaversineDistanceProvider
 from app.dispatch.greedy import GreedyPlanner
 from app.dispatch.rules import RulesPlanner
 from app.dispatch.types import Assignment, PlanMerchant, PlanOrder, PlanRider
@@ -26,6 +28,8 @@ from app.models.enums import OrderStatus, RiderStatus
 from app.models.merchant import Merchant
 from app.models.order import Order
 from app.models.rider import Rider
+from app.services.route_service import AMapRouteService
+from app.simulation.geo import FUTIAN_FRAME, SZ_CENTER
 
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
 
@@ -47,10 +51,15 @@ class DispatchResult:
     assignments: list[Assignment] = field(default_factory=list)
     trigger: Optional[str] = None
     applied: bool = True
+    # 仅 ga 模式返回：GAPlanResult.to_dict()（收敛统计，报告 16.6）
+    agent_stats: dict | None = None
 
 
 class DispatchService:
     """派单入口：DB 感知 → plan → 写回执行。"""
+
+    # 热启动缓存：order_id → rider_id（跨请求共享，进程级）
+    _warm_cache: dict[int, int] = {}
 
     def __init__(
         self,
@@ -60,6 +69,7 @@ class DispatchService:
         auto_apply: bool = True,
         urgent_within_minutes: int = 20,
         default_mode: str = "rules",
+        route_service: "AMapRouteService | None" = None,
     ) -> None:
         self._session = session
         self._genetic_config = genetic_config
@@ -68,10 +78,22 @@ class DispatchService:
         self._default_mode = default_mode
         self._rules = RulesPlanner(urgent_within_minutes=urgent_within_minutes)
         self._greedy = GreedyPlanner()
+        # 展示层真实路径规划（高德电动车路径规划 + 缓存 + 直线降级）
+        self._routes = route_service or AMapRouteService()
+        # 本轮派单的真实路线汇总（apply_assignments 累计，agent_stats 透出）
+        self._route_summary = self._new_route_summary()
+        # 实时路况系数（每次规划前拉取一次，90s 缓存）：决策层速度与落地层 ETA 共用
+        self._traffic_factor = 1.0
+        self._traffic_source = "not_queried"
 
     # ------------------------------------------------------------------
     # Public contract
     # ------------------------------------------------------------------
+
+    @property
+    def routes_enabled(self) -> bool:
+        """高德真实路线规划是否已配置 Key。"""
+        return self._routes.enabled
 
     def plan(
         self,
@@ -100,17 +122,24 @@ class DispatchService:
 
     def plan_pending(self, mode: str = "rules") -> tuple[str, list[Assignment], list[str]]:
         """对当前待派池做一次规划（不落库）。"""
+        canonical, assignments, notes, _ = self._plan_pending_core(mode)
+        return canonical, assignments, notes
+
+    def _plan_pending_core(
+        self, mode: str = "rules"
+    ) -> tuple[str, list[Assignment], list[str], dict | None]:
+        """规划核心：返回 (mode, assignments, notes, agent_stats)。"""
         try:
             canonical = self._normalize_mode(mode)
         except ValueError:
-            return mode, [], [f"未知策略 {mode!r}，未规划。"]
+            return mode, [], [f"未知策略 {mode!r}，未规划。"], None
 
         pending = self.pending_pool()
         riders = self.active_riders()
         if not pending:
-            return canonical, [], ["没有待派订单。待接单要先由商家填写出餐时间并接单。"]
+            return canonical, [], ["没有待派订单。待接单要先由商家填写出餐时间并接单。"], None
         if not riders:
-            return canonical, [], ["没有可用骑手。"]
+            return canonical, [], ["没有可用骑手。"], None
 
         now = datetime.now(timezone.utc)
         load, merchant_map = self._sensing_maps(riders)
@@ -120,8 +149,8 @@ class DispatchService:
                 id=rider.id,
                 name=rider.name,
                 position=(
-                    float(rider.grid_x if rider.grid_x is not None else 500.0),
-                    float(rider.grid_y if rider.grid_y is not None else 400.0),
+                    float(rider.lng if rider.lng is not None else SZ_CENTER[0]),
+                    float(rider.lat if rider.lat is not None else SZ_CENTER[1]),
                 ),
                 active_load=load.get(rider.id, 0),
                 serving_merchant_ids=frozenset(merchant_map.get(rider.id, ())),
@@ -133,26 +162,52 @@ class DispatchService:
                 id=m.id,
                 name=m.name,
                 position=(
-                    float(m.grid_x if m.grid_x is not None else 0.0),
-                    float(m.grid_y if m.grid_y is not None else 0.0),
+                    float(m.lng if m.lng is not None else SZ_CENTER[0]),
+                    float(m.lat if m.lat is not None else SZ_CENTER[1]),
                 ),
             )
             for m in self.list_merchants()
         ]
-        assignments = self.plan(
-            plan_orders,
-            plan_riders,
-            plan_merchants,
-            mode=canonical,
-            now=now,
-        )
+        agent_stats: dict | None = None
+        # 实时路况系数（一次规划只拉一次态势，90s 缓存）：
+        # 决策层注入速度模型（拥堵→骑手变慢→更保守），落地层修正真实耗时与 ETA
+        self._traffic_factor = self._routes.traffic_factor(self._traffic_bbox())
+        self._traffic_source = self._routes.last_traffic()[1]
+        self._route_summary["traffic_factor"] = self._traffic_factor
+        self._route_summary["traffic_source"] = self._traffic_source
+        if canonical == "ga":
+            base_config = self._genetic_config or GeneticConfig()
+            config = replace(
+                base_config,
+                speed_m_per_minute=base_config.speed_m_per_minute / self._traffic_factor,
+            )
+            warm = self._build_warm_chromosome(plan_orders, plan_riders)
+            result = GeneticPDPTWSolver(config).solve_detailed(
+                plan_orders,
+                plan_riders,
+                plan_merchants,
+                mode="ga",
+                now=now,
+                warm_chromosome=warm,
+            )
+            assignments = result.assignments
+            agent_stats = result.to_dict()
+            agent_stats["traffic_factor"] = self._traffic_factor
+        else:
+            assignments = self.plan(
+                plan_orders,
+                plan_riders,
+                plan_merchants,
+                mode=canonical,
+                now=now,
+            )
         notes = self._assignment_notes(pending, riders, assignments, canonical)
-        return canonical, assignments, notes
+        return canonical, assignments, notes, agent_stats
 
     def run(self, strategy: str = "rules", *, apply: bool | None = None) -> DispatchResult:
         should_apply = self._auto_apply if apply is None else apply
         try:
-            canonical, assignments, notes = self.plan_pending(strategy)
+            canonical, assignments, notes, agent_stats = self._plan_pending_core(strategy)
         except ValueError:
             return DispatchResult(
                 message=f"未知策略 {strategy!r}，未执行派单。",
@@ -170,6 +225,7 @@ class DispatchService:
                 notes=notes,
                 assignments=[],
                 applied=False,
+                agent_stats=agent_stats,
             )
 
         if not should_apply:
@@ -180,14 +236,20 @@ class DispatchService:
                 notes=notes,
                 assignments=list(assignments),
                 applied=False,
+                agent_stats=agent_stats,
             )
 
         applied = self.apply_assignments(assignments)
+        self._update_warm_cache(assignments)
         label = {
             "rules": "规则保底",
             "greedy": "贪心基线",
             "ga": "遗传算法",
         }.get(canonical, canonical)
+        # 真实路线统计合入 agent_stats（GA 收敛统计之上追加 real_routes）
+        real_stats = self.route_summary()
+        merged_stats = dict(agent_stats) if agent_stats else {}
+        merged_stats.update(real_stats)
         return DispatchResult(
             message=f"{label}已派 {applied} 单。",
             strategy=canonical,
@@ -195,6 +257,7 @@ class DispatchService:
             notes=notes,
             assignments=list(assignments),
             applied=True,
+            agent_stats=merged_stats,
         )
 
     def run_placeholder(self, strategy: str = "rules_fallback") -> DispatchResult:
@@ -221,6 +284,13 @@ class DispatchService:
     def apply_assignments(self, assignments: Sequence[Assignment]) -> int:
         if not assignments:
             return 0
+        self._route_summary = self._new_route_summary()
+        # 独立调用（如测试/补齐路径）时也保证拿到路况系数
+        if self._traffic_source == "not_queried":
+            self._traffic_factor = self._routes.traffic_factor(self._traffic_bbox())
+            self._traffic_source = self._routes.last_traffic()[1]
+        self._route_summary["traffic_factor"] = self._traffic_factor
+        self._route_summary["traffic_source"] = self._traffic_source
         order_ids = [a.order_id for a in assignments]
         rider_ids = {a.rider_id for a in assignments}
         orders = {
@@ -243,14 +313,220 @@ class DispatchService:
             order.status = OrderStatus.DELIVERING
             if order.progress is None or order.progress < 0.08:
                 order.progress = 0.08
-            if item.delivery_eta is not None:
+            route_result = self._apply_real_route(rider, order)
+            if route_result is not None and item.delivery_eta is None:
+                # 真实耗时换算 ETA（高德骑行耗时 + 出餐等待上限取大者由模型负责）
+                order.eta_at = datetime.now(timezone.utc) + timedelta(
+                    minutes=route_result["duration_minutes"]
+                )
+            elif item.delivery_eta is not None:
                 order.eta_at = item.delivery_eta
-            if item.route_stops:
-                order.route_points = [[stop.x, stop.y] for stop in item.route_stops]
+            if route_result is None and item.route_stops:
+                order.route_points = [[stop.lng, stop.lat] for stop in item.route_stops]
             rider.status = RiderStatus.DELIVERING
             applied += 1
         self._session.commit()
         return applied
+
+    def _apply_single_leg_route(self, order: Order) -> Optional[dict]:
+        """无骑手订单的门店→送达点单段真实路线（预览）。"""
+        pickup = self._pickup_point(order)
+        dropoff = self._dropoff_point(order)
+        if not self._routes.enabled:
+            self._note_route_failed()
+            return None
+        try:
+            leg = self._routes.plan_leg(pickup, dropoff)
+        except Exception:
+            self._note_route_failed()
+            return None
+        if leg.source != "amap":
+            self._note_route_failed()
+            return None
+        order.route_points = leg.path
+        order.real_distance_km = round(leg.distance_m / 1000.0, 2)
+        order.real_duration_minutes = round(
+            leg.duration_s / 60.0 * self._traffic_factor, 1
+        )
+        summary = self._route_summary
+        summary["legs_planned"] += 1
+        summary["total_distance_m"] += leg.distance_m
+        summary["total_duration_s"] += leg.duration_s
+        if leg.api:
+            summary.setdefault("apis", set()).add(leg.api)
+        return {"path": leg.path, "distance_km": order.real_distance_km}
+
+    def _apply_real_route(self, rider: Rider, order: Order) -> Optional[dict]:
+        """骑手当前位置 → 门店 → 送达点 两段高德真实路径，写回订单并汇总统计。
+
+        返回 {"path", "distance_km", "duration_minutes"}；失败返回 None
+        （保持旧 route_points / 直线降级行为，并计入 _last_route_summary.failed）。
+        """
+        pickup = self._pickup_point(order)
+        dropoff = self._dropoff_point(order)
+        if not self._routes.enabled or rider.lng is None or rider.lat is None:
+            self._note_route_failed()
+            return None
+        try:
+            leg_a = self._routes.plan_leg(
+                (float(rider.lng), float(rider.lat)), pickup
+            )
+            leg_b = self._routes.plan_leg(pickup, dropoff)
+        except Exception:
+            self._note_route_failed()
+            return None
+        if leg_a.source != "amap" or leg_b.source != "amap":
+            self._note_route_failed()
+            return None
+        combined = leg_a.path[:-1] + leg_b.path
+        distance_km = round((leg_a.distance_m + leg_b.distance_m) / 1000.0, 2)
+        # 高德骑行基线耗时 × 实时路况系数（拥堵 → 更慢 → ETA 与超时率随之波动）
+        pickup_minutes = leg_a.duration_s / 60.0 * self._traffic_factor
+        duration_minutes = round(
+            (leg_a.duration_s + leg_b.duration_s) / 60.0 * self._traffic_factor, 1
+        )
+        order.route_points = combined
+        order.real_distance_km = distance_km
+        order.real_duration_minutes = duration_minutes
+        # 分段 ETA：骑手预计到店取餐 / 预计送达（eta_at 由 apply 统一写）
+        order.pickup_eta_at = datetime.now(timezone.utc) + timedelta(minutes=pickup_minutes)
+        summary = self._route_summary
+        summary["legs_planned"] += 2
+        summary["total_distance_m"] += leg_a.distance_m + leg_b.distance_m
+        summary["total_duration_s"] += leg_a.duration_s + leg_b.duration_s
+        summary.setdefault("apis", set())
+        for leg in (leg_a, leg_b):
+            if leg.api:
+                summary["apis"].add(leg.api)
+        return {
+            "path": combined,
+            "distance_km": distance_km,
+            "duration_minutes": duration_minutes,
+        }
+
+    def _note_route_failed(self) -> None:
+        self._route_summary["legs_failed"] += 1
+
+    def refresh_real_routes(self) -> DispatchResult:
+        """补齐存量订单的真实路线：配送中单重算两段，待派单算门店→送达点。
+
+        幂等：已有真实路线且数据未变的订单会被缓存命中，不消耗配额。
+        """
+        self._route_summary = self._new_route_summary()
+        self._traffic_factor = self._routes.traffic_factor(self._traffic_bbox())
+        self._traffic_source = self._routes.last_traffic()[1]
+        self._route_summary["traffic_factor"] = self._traffic_factor
+        self._route_summary["traffic_source"] = self._traffic_source
+        now = datetime.now(timezone.utc)
+        delivering = list(
+            self._session.scalars(
+                select(Order).where(Order.status.in_([OrderStatus.DELIVERING, OrderStatus.PICKED_UP]))
+            ).all()
+        )
+        pending = list(
+            self._session.scalars(
+                select(Order).where(Order.status == OrderStatus.PENDING_DISPATCH)
+            ).all()
+        )
+        rider_rows = {
+            r.id: r
+            for r in self._session.scalars(select(Rider)).all()
+        }
+        refreshed = 0
+        for order in delivering:
+            rider = rider_rows.get(order.rider_id) if order.rider_id else None
+            if rider is None:
+                # 仿真生成的「配送中无骑手」单：退化为门店→送达点单段真实路线
+                if self._apply_single_leg_route(order) is not None:
+                    refreshed += 1
+                continue
+            if self._apply_real_route(rider, order) is not None:
+                refreshed += 1
+        for order in pending:
+            # 待派单无骑手：只规划门店→送达点一段真实路线做预览
+            pickup = self._pickup_point(order)
+            dropoff = self._dropoff_point(order)
+            if not self._routes.enabled:
+                self._note_route_failed()
+                continue
+            try:
+                leg = self._routes.plan_leg(pickup, dropoff)
+            except Exception:
+                self._note_route_failed()
+                continue
+            if leg.source != "amap":
+                self._note_route_failed()
+                continue
+            order.route_points = leg.path
+            order.real_distance_km = round(leg.distance_m / 1000.0, 2)
+            order.real_duration_minutes = round(
+                leg.duration_s / 60.0 * self._traffic_factor, 1
+            )
+            summary = self._route_summary
+            summary["legs_planned"] += 1
+            summary["total_distance_m"] += leg.distance_m
+            summary["total_duration_s"] += leg.duration_s
+            if leg.api:
+                summary.setdefault("apis", set()).add(leg.api)
+            refreshed += 1
+        self._session.commit()
+        summary = self.route_summary()
+        return DispatchResult(
+            message=f"真实路线刷新完成：{refreshed} 单更新。",
+            strategy="routes",
+            assigned=refreshed,
+            notes=[],
+            applied=True,
+            agent_stats=summary,
+        )
+
+    def _traffic_bbox(self) -> list[str]:
+        """福田包围盒 → 交通态势瓦片列表（矩形对角线有限长，须分片）。"""
+        lngs = [FUTIAN_FRAME.min_lng + (FUTIAN_FRAME.max_lng - FUTIAN_FRAME.min_lng) * i / 3 for i in range(4)]
+        lats = [FUTIAN_FRAME.min_lat + (FUTIAN_FRAME.max_lat - FUTIAN_FRAME.min_lat) * i / 2 for i in range(3)]
+        tiles = []
+        for i in range(3):
+            for j in range(2):
+                tiles.append(
+                    f"{lngs[i]:.4f},{lats[j]:.4f};{lngs[i + 1]:.4f},{lats[j + 1]:.4f}"
+                )
+        return tiles
+
+    # ------------------------------------------------------------------
+    # 真实路线统计（透出到 agent_stats）
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _new_route_summary() -> dict:
+        return {
+            "legs_planned": 0,
+            "legs_failed": 0,
+            "total_distance_m": 0.0,
+            "total_duration_s": 0.0,
+            "apis": set(),
+        }
+
+    def route_summary(self) -> dict:
+        """把本轮真实路线汇总转成可序列化 dict（合入 agent_stats）。"""
+        summary = self._route_summary
+        apis = summary.get("apis") or set()
+        return {
+            "real_routes": {
+                "legs_planned": summary["legs_planned"],
+                "legs_failed": summary["legs_failed"],
+                "total_distance_km": round(summary["total_distance_m"] / 1000.0, 2),
+                "total_duration_minutes": round(
+                    summary["total_duration_s"]
+                    / 60.0
+                    * self._traffic_factor,
+                    1,
+                ),
+                "traffic_factor": self._traffic_factor,
+                "traffic_source": self._traffic_source,
+                "apis": sorted(apis),
+                "enabled": self._routes.enabled,
+            }
+        }
 
     # ------------------------------------------------------------------
     # Sensing
@@ -316,7 +592,7 @@ class DispatchService:
     ) -> tuple[dict[int, int], dict[int, set[int]]]:
         delivering = list(
             self._session.scalars(
-                select(Order).where(Order.status == OrderStatus.DELIVERING)
+                select(Order).where(Order.status.in_([OrderStatus.DELIVERING, OrderStatus.PICKED_UP]))
             ).all()
         )
         load = {rider.id: 0 for rider in riders}
@@ -329,21 +605,74 @@ class DispatchService:
         return load, merchants
 
     def _pickup_point(self, order: Order) -> tuple[float, float]:
-        if order.pickup_x is not None and order.pickup_y is not None:
-            return float(order.pickup_x), float(order.pickup_y)
+        if order.pickup_lng is not None and order.pickup_lat is not None:
+            return float(order.pickup_lng), float(order.pickup_lat)
         if order.route_points and len(order.route_points) >= 1:
             point = order.route_points[0]
             return float(point[0]), float(point[1])
-        return 500.0, 400.0
+        return SZ_CENTER
 
     def _dropoff_point(self, order: Order) -> tuple[float, float]:
-        if order.dropoff_x is not None and order.dropoff_y is not None:
-            return float(order.dropoff_x), float(order.dropoff_y)
+        if order.dropoff_lng is not None and order.dropoff_lat is not None:
+            return float(order.dropoff_lng), float(order.dropoff_lat)
         if order.route_points and len(order.route_points) >= 2:
             point = order.route_points[-1]
             return float(point[0]), float(point[1])
-        px, py = self._pickup_point(order)
-        return px + 80.0, py + 40.0
+        plng, plat = self._pickup_point(order)
+        # 约 500 米偏移的缺省送达点
+        return plng + 0.005, plat + 0.004
+
+    # ------------------------------------------------------------------
+    # 热启动：复用上一次 GA 的 order→rider 结果作为种子
+    # ------------------------------------------------------------------
+
+    def _build_warm_chromosome(
+        self,
+        plan_orders: Sequence[PlanOrder],
+        plan_riders: Sequence[PlanRider],
+    ) -> Chromosome | None:
+        """把上次派单结果映射进本次求解空间（与 solver 内部排序对齐）。"""
+        cache = DispatchService._warm_cache
+        if not cache or not plan_orders or not plan_riders:
+            return None
+        rider_index = {rider.id: idx for idx, rider in enumerate(plan_riders)}
+        clock = datetime.now(timezone.utc)
+        ordered = sorted(
+            enumerate(plan_orders),
+            key=lambda pair: (
+                pair[1].due_at is None,
+                pair[1].due_at or clock,
+                pair[1].id,
+            ),
+        )
+        n = len(plan_orders)
+        assignment: list[int | None] = [None] * n
+        for pos, (_orig_idx, plan_order) in enumerate(ordered):
+            cached_rider = cache.get(plan_order.id)
+            if cached_rider in rider_index:
+                assignment[pos] = rider_index[cached_rider]
+        # 未缓存的订单 → 就近骑手（米）
+        for pos, (_orig_idx, plan_order) in enumerate(ordered):
+            if assignment[pos] is not None:
+                continue
+            assignment[pos] = min(
+                range(len(plan_riders)),
+                key=lambda idx: (
+                    HaversineDistanceProvider().distance_m(
+                        plan_riders[idx].position, plan_order.pickup
+                    ),
+                    idx,
+                ),
+            )
+        return Chromosome(tuple(assignment), tuple(range(n)))
+
+    def _update_warm_cache(self, assignments: Sequence[Assignment]) -> None:
+        cache = DispatchService._warm_cache
+        for item in assignments:
+            cache[item.order_id] = item.rider_id
+        # 防止缓存无限增长：超过上限时整表清空（演示场景足够）
+        if len(cache) > 500:
+            cache.clear()
 
     @staticmethod
     def _normalize_mode(mode: str | None) -> str:

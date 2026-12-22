@@ -9,7 +9,7 @@ from typing import Sequence
 
 from app.models.enums import OrderStatus
 from app.simulation.catalog import CatalogPlace, SimulationCatalog
-from app.simulation.grid import GridMap, GridPoint
+from app.simulation.geo import FUTIAN_FRAME, GeoFrame, GeoPoint
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,7 +20,7 @@ class GeneratedOrderSpec:
     merchant_index: int
     items_summary: str
     dropoff_address: str
-    dropoff: GridPoint
+    dropoff: GeoPoint
     required_delivery_at: datetime
     status: OrderStatus
     estimated_prep_minutes: int | None
@@ -37,10 +37,10 @@ class OrderGenerator:
 
     def __init__(
         self,
-        grid: GridMap | None = None,
+        frame: GeoFrame | None = None,
         catalog: SimulationCatalog | None = None,
     ) -> None:
-        self._grid = grid or GridMap()
+        self._frame = frame or FUTIAN_FRAME
         self._catalog = catalog or SimulationCatalog()
 
     def generate(
@@ -70,7 +70,7 @@ class OrderGenerator:
         weights = status_weights or {
             OrderStatus.PENDING_ACCEPT: 0.25,
             OrderStatus.PENDING_DISPATCH: 0.35,
-            OrderStatus.DELIVERING: 0.40,
+            OrderStatus.PICKED_UP: 0.40,
         }
         statuses = list(weights.keys())
         status_w = [float(weights[s]) for s in statuses]
@@ -79,7 +79,7 @@ class OrderGenerator:
         for index in range(count):
             merchant_index = rng.randrange(len(merchant_points))
             mx, my = merchant_points[merchant_index]
-            pickup = GridPoint(float(mx), float(my))
+            pickup = GeoPoint(float(mx), float(my))
             drop = self._pick_dropoff(rng)
             item = rng.choice(self._catalog.menu_items)
             due_minutes = rng.randint(35, 90)
@@ -88,7 +88,7 @@ class OrderGenerator:
             progress = 0.0
             if status == OrderStatus.PENDING_DISPATCH:
                 prep = rng.randint(8, 25)
-            elif status == OrderStatus.DELIVERING:
+            elif status == OrderStatus.PICKED_UP:
                 prep = rng.randint(8, 25)
                 progress = round(rng.uniform(0.05, 0.55), 2)
 
@@ -108,7 +108,7 @@ class OrderGenerator:
                     status=status,
                     estimated_prep_minutes=prep,
                     progress=progress,
-                    route_points=self._grid.straight_route(pickup, drop.point),
+                    route_points=self._frame.straight_route(pickup, drop.point),
                 )
             )
         return specs
@@ -117,5 +117,5 @@ class OrderGenerator:
         if rng.random() < 0.75:
             return rng.choice(self._catalog.dropoffs)
         name = rng.choice(self._catalog.extra_dropoff_names)
-        point = self._grid.random_point(rng)
+        point = self._frame.random_point(rng)
         return CatalogPlace(name=name, point=point)

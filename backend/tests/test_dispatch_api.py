@@ -49,13 +49,13 @@ def _build_client(settings: AppSettings) -> tuple[TestClient, DatabaseManager]:
         merchant = Merchant(
             name="测试商家",
             address="测试路",
-            grid_x=100,
-            grid_y=100,
+            lng=100,
+            lat=100,
             typical_prep_minutes=12,
         )
         riders = [
-            Rider(name="甲", status=RiderStatus.IDLE, grid_x=90, grid_y=90),
-            Rider(name="乙", status=RiderStatus.IDLE, grid_x=400, grid_y=400),
+            Rider(name="甲", status=RiderStatus.IDLE, lng=90, lat=90),
+            Rider(name="乙", status=RiderStatus.IDLE, lng=400, lat=400),
         ]
         session.add(merchant)
         session.add_all(riders)
@@ -71,10 +71,10 @@ def _build_client(settings: AppSettings) -> tuple[TestClient, DatabaseManager]:
                 dropoff_address="客户A",
                 required_delivery_at=now + timedelta(minutes=10),
                 estimated_prep_minutes=12,
-                pickup_x=100,
-                pickup_y=100,
-                dropoff_x=200,
-                dropoff_y=200,
+                pickup_lng=100,
+                pickup_lat=100,
+                dropoff_lng=200,
+                dropoff_lat=200,
                 progress=0.0,
             )
         )
@@ -87,10 +87,10 @@ def _build_client(settings: AppSettings) -> tuple[TestClient, DatabaseManager]:
                 pickup_address=merchant.name,
                 dropoff_address="客户B",
                 required_delivery_at=now + timedelta(minutes=50),
-                pickup_x=100,
-                pickup_y=100,
-                dropoff_x=300,
-                dropoff_y=300,
+                pickup_lng=100,
+                pickup_lat=100,
+                dropoff_lng=300,
+                dropoff_lat=300,
                 progress=0.0,
             )
         )
@@ -124,6 +124,7 @@ def _build_client(settings: AppSettings) -> tuple[TestClient, DatabaseManager]:
 @pytest.fixture()
 def client() -> Iterator[TestClient]:
     settings = AppSettings(
+        amap_rest_key="",
         app_name="Takeaway API Test",
         app_version="0.0-test",
         database_url="sqlite+pysqlite:///:memory:",
@@ -215,8 +216,8 @@ def test_cancel_delivering_frees_rider(client: TestClient) -> None:
             "items_summary": "取消单",
             "merchant_id": 1,
             "dropoff_address": "客户D",
-            "dropoff_x": 180,
-            "dropoff_y": 180,
+            "dropoff_lng": 114.07,
+            "dropoff_lat": 22.535,
             "required_delivery_at": (
                 datetime.now(timezone.utc) + timedelta(minutes=40)
             ).isoformat(),
@@ -259,8 +260,8 @@ def test_greedy_and_ga_modes(client: TestClient) -> None:
             "items_summary": "新单",
             "merchant_id": 1,
             "dropoff_address": "客户C",
-            "dropoff_x": 150,
-            "dropoff_y": 150,
+            "dropoff_lng": 114.08,
+            "dropoff_lat": 22.54,
         },
     )
     assert create.status_code == 201

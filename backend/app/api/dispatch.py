@@ -46,6 +46,8 @@ class DispatchRunResponse(BaseModel):
     assignments: list[AssignmentOut] = Field(default_factory=list)
     trigger: Optional[str] = None
     applied: bool = True
+    # 仅 ga 模式返回：遗传求解收敛统计（generations/evaluations/score_history 等）
+    agent_stats: Optional[dict] = None
 
 
 class DispatchModeOut(BaseModel):
@@ -57,6 +59,7 @@ class DispatchPlanResponse(BaseModel):
     mode: str
     assignments: list[AssignmentOut] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
+    agent_stats: Optional[dict] = None
 
 
 class DispatchRouter:
@@ -94,11 +97,14 @@ class DispatchRouter:
         ) -> DispatchPlanResponse:
             body = payload or DispatchRunRequest()
             mode = body.mode or body.strategy or get_settings().dispatch_default_mode
-            canonical, assignments, notes = self._service(session).plan_pending(mode)
+            canonical, assignments, notes, agent_stats = (
+                self._service(session)._plan_pending_core(mode)
+            )
             return DispatchPlanResponse(
                 mode=canonical,
                 assignments=[self._assignment_out(a) for a in assignments],
                 notes=list(notes),
+                agent_stats=agent_stats,
             )
 
         @self.router.post("/run", response_model=DispatchRunResponse)
@@ -117,6 +123,12 @@ class DispatchRouter:
             session: Session = Depends(session_dep),
         ) -> DispatchRunResponse:
             result = self._service(session).replan(trigger=trigger, mode=mode)
+            return self._to_response(result)
+
+        @self.router.post("/refresh-routes", response_model=DispatchRunResponse)
+        def refresh_routes(session: Session = Depends(session_dep)) -> DispatchRunResponse:
+            """补齐存量订单的高德真实路线（配送中两段、待派单一段），幂等可重复调用。"""
+            result = self._service(session).refresh_real_routes()
             return self._to_response(result)
 
     def run_dispatch(
@@ -150,4 +162,5 @@ class DispatchRouter:
             assignments=[cls._assignment_out(a) for a in result.assignments],
             trigger=result.trigger,
             applied=result.applied,
+            agent_stats=result.agent_stats,
         )

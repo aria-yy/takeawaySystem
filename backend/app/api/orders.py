@@ -145,6 +145,12 @@ class OrderRouter:
                 status_code=status.HTTP_409_CONFLICT,
                 detail=str(exc),
             ) from exc
+        except ValueError as exc:
+            # 非法坐标等参数错误 → 400（前端旧网格坐标防线）
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
         return OrderService.to_read(order)
 
     def get_order(self, session: Session, order_id: int) -> OrderRead:

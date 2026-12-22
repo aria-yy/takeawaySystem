@@ -31,6 +31,16 @@ class AppSettings(BaseSettings):
     dispatch_default_mode: str = "rules"
     dispatch_urgent_within_minutes: int = 20
 
+    # 地理坐标（GCJ-02）仿真配置
+    map_provider: str = "amap"
+    haversine_road_factor: float = 1.35
+
+    # 高德 Web 服务路径规划（展示层；Key 类型须为「Web服务」，与前端 JS Key 不同）
+    # 默认 v4 骑行路径规划（个人开发者可用）；未配置 Key 时路线降级为直线
+    amap_rest_key: str = ""
+    amap_direction_url: str = "https://restapi.amap.com/v4/direction/bicycling"
+    amap_route_cache_seconds: int = 1800
+
 
 @lru_cache
 def get_settings() -> AppSettings:

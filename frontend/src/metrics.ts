@@ -1,4 +1,4 @@
-import type { Order } from './scenario'
+import { isDeliveringStage, type Order } from './scenario'
 
 /** 调度大屏 / 实验页共用的关键指标。 */
 export type DispatchMetrics = {
@@ -23,7 +23,7 @@ function parseClock(value: string | undefined): number | null {
 export function computeMetrics(orders: Order[]): DispatchMetrics {
   const pendingAccept = orders.filter(order => order.stage === '待接单').length
   const pendingDispatch = orders.filter(order => order.stage === '待派单').length
-  const delivering = orders.filter(order => order.stage === '配送中').length
+  const delivering = orders.filter(order => isDeliveringStage(order.stage)).length
   const withEta = orders.filter(order => order.eta && order.due && order.due !== '—')
   const scored = orders.filter(order =>
     order.overdue != null || (order.eta && order.due && order.due !== '—'))
@@ -34,13 +34,19 @@ export function computeMetrics(orders: Order[]): DispatchMetrics {
     return eta != null && due != null && eta > due
   }).length
   const totalKm = Math.round(orders.reduce((sum, order) => sum + (order.km || 0), 0) * 10) / 10
+  // 配送时长：优先用高德真实路网耗时（含实时路况系数）求和；
+  // 无真实耗时时退回 eta/due 差的粗略估计（仅演示兜底）。
+  const withRealDuration = orders.filter(order => order.realDuration != null && order.realDuration > 0)
   let totalEtaMinutes: number | null = null
-  if (withEta.length) {
+  if (withRealDuration.length) {
+    totalEtaMinutes = Math.round(
+      withRealDuration.reduce((sum, order) => sum + (order.realDuration || 0), 0),
+    )
+  } else if (withEta.length) {
     let sum = 0
     let counted = 0
     for (const order of withEta) {
       const eta = parseClock(order.eta)
-      // 用「要求送达 − 进度」粗略估配送时长不可靠；这里只在有 eta 与 due 时用二者差的绝对值作演示时长。
       const due = parseClock(order.due)
       if (eta == null || due == null) continue
       sum += Math.max(1, Math.abs(due - eta) + Math.round(order.km * 8))

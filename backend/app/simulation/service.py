@@ -16,7 +16,7 @@ from app.models.rider import Rider
 from app.services.order_mapper import OrderMapper
 from app.simulation.catalog import SimulationCatalog
 from app.simulation.generator import OrderGenerator
-from app.simulation.grid import GridMap, GridPoint
+from app.simulation.geo import FUTIAN_FRAME, GeoFrame, GeoPoint
 
 
 @dataclass(slots=True)
@@ -59,22 +59,22 @@ class SimulationService:
         self,
         session: Session,
         *,
-        grid: GridMap | None = None,
+        frame: GeoFrame | None = None,
         catalog: SimulationCatalog | None = None,
         generator: OrderGenerator | None = None,
     ) -> None:
         self._session = session
-        self._grid = grid or GridMap()
+        self._frame = frame or FUTIAN_FRAME
         self._catalog = catalog or SimulationCatalog()
-        self._generator = generator or OrderGenerator(self._grid, self._catalog)
+        self._generator = generator or OrderGenerator(self._frame, self._catalog)
         self._last_seed: int | None = None
 
     @property
-    def grid(self) -> GridMap:
-        return self._grid
+    def frame(self) -> GeoFrame:
+        return self._frame
 
     def get_map(self) -> dict[str, float | int]:
-        return self._grid.to_dict()
+        return self._frame.to_dict()
 
     def status(self, seed: int | None = None) -> SimulationSnapshot:
         effective_seed = seed if seed is not None else self._last_seed
@@ -83,7 +83,7 @@ class SimulationService:
         order_count = self._session.scalar(select(func.count()).select_from(Order)) or 0
         pending_accept = self._count_orders(OrderStatus.PENDING_ACCEPT)
         pending_dispatch = self._count_orders(OrderStatus.PENDING_DISPATCH)
-        delivering = self._count_orders(OrderStatus.DELIVERING)
+        delivering = self._count_orders_multi(OrderStatus.DELIVERING, OrderStatus.PICKED_UP)
         return SimulationSnapshot(
             seed=effective_seed,
             map=self.get_map(),
@@ -244,6 +244,12 @@ class SimulationService:
         )
         return int(value or 0)
 
+    def _count_orders_multi(self, *statuses: OrderStatus) -> int:
+        value = self._session.scalar(
+            select(func.count()).select_from(Order).where(Order.status.in_(statuses))
+        )
+        return int(value or 0)
+
     def _clear_all(self) -> None:
         self._session.execute(delete(Order))
         self._session.execute(delete(Rider))
@@ -267,21 +273,21 @@ class SimulationService:
                     Merchant(
                         name=place.name,
                         address=place.address or place.name,
-                        grid_x=place.point.x,
-                        grid_y=place.point.y,
+                        lng=place.point.lng,
+                        lat=place.point.lat,
                     )
                 )
                 continue
             name = extras[(index - len(catalog)) % len(extras)] if extras else f"仿真商家-{index + 1}"
             if index >= len(catalog):
                 name = f"{name}#{index + 1}"
-            point = self._grid.random_point(rng)
+            point = self._frame.random_point(rng)
             merchants.append(
                 Merchant(
                     name=name,
-                    address=f"网格 ({int(point.x)},{int(point.y)})",
-                    grid_x=point.x,
-                    grid_y=point.y,
+                    address=f"福田坐标 ({point.lng:.5f},{point.lat:.5f})",
+                    lng=point.lng,
+                    lat=point.lat,
                 )
             )
         return merchants
@@ -303,21 +309,21 @@ class SimulationService:
                     Rider(
                         name=entry.name,
                         status=RiderStatus.IDLE,
-                        grid_x=entry.point.x,
-                        grid_y=entry.point.y,
+                        lng=entry.point.lng,
+                        lat=entry.point.lat,
                     )
                 )
                 continue
             name = extras[(index - len(catalog)) % len(extras)] if extras else f"仿真骑手-{index + 1}"
             if index >= len(catalog):
                 name = f"{name}#{index + 1}"
-            point = self._grid.random_point(rng)
+            point = self._frame.random_point(rng)
             riders.append(
                 Rider(
                     name=name,
                     status=RiderStatus.IDLE,
-                    grid_x=point.x,
-                    grid_y=point.y,
+                    lng=point.lng,
+                    lat=point.lat,
                 )
             )
         return riders
@@ -345,7 +351,7 @@ class SimulationService:
         order_no_prefix: str,
     ) -> list[Order]:
         points = [
-            (float(m.grid_x or 0.0), float(m.grid_y or 0.0)) for m in merchants
+            (float(m.lng or 0.0), float(m.lat or 0.0)) for m in merchants
         ]
         names = [m.name for m in merchants]
         specs = self._generator.generate(
@@ -358,11 +364,19 @@ class SimulationService:
         # 避免与已有 order_no 冲突：同 seed 重复生成时追加时间戳后缀
         existing = set(self._session.scalars(select(Order.order_no)).all())
         stamp = datetime.now(timezone.utc).strftime("%H%M%S")
+        # 把生成器的固定锚点（DEMO_BASE_UTC）平移到「当前时刻」（截断到分钟）：
+        # 相对时限（due − 锚点）仍由 seed 唯一决定、可复现，但绝对时间不再落在过去，
+        # 避免演示/实验时全部订单天然超时（超时率 100% bug）。
+        now_base = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+        anchor = OrderGenerator.DEMO_BASE_UTC
         orders: list[Order] = []
         for spec in specs:
             order_no = spec.order_no
             if order_no in existing:
                 order_no = f"{order_no}-{stamp}"
+            due_shifted = now_base + (
+                spec.required_delivery_at - anchor
+            )
             merchant = merchants[spec.merchant_index]
             order = Order(
                 order_no=order_no,
@@ -371,12 +385,12 @@ class SimulationService:
                 items_summary=spec.items_summary,
                 pickup_address=merchant.name,
                 dropoff_address=spec.dropoff_address,
-                required_delivery_at=spec.required_delivery_at,
+                required_delivery_at=due_shifted,
                 estimated_prep_minutes=spec.estimated_prep_minutes,
-                pickup_x=merchant.grid_x,
-                pickup_y=merchant.grid_y,
-                dropoff_x=spec.dropoff.x,
-                dropoff_y=spec.dropoff.y,
+                pickup_lng=merchant.lng,
+                pickup_lat=merchant.lat,
+                dropoff_lng=spec.dropoff.lng,
+                dropoff_lat=spec.dropoff.lat,
                 route_points=spec.route_points,
                 progress=spec.progress,
             )
@@ -410,24 +424,24 @@ class SimulationService:
         merchant_id = item.get("id")
         name = item.get("name")
         address = item.get("address")
-        x = item.get("grid_x")
-        y = item.get("grid_y")
+        x = item.get("lng")
+        y = item.get("lat")
 
         if x is None or y is None:
             if rng is None:
-                raise ValueError(f"商家[{index}] 缺少 grid_x/grid_y，且未提供 seed")
-            point = self._grid.random_point(rng)
-            x, y = point.x, point.y
+                raise ValueError(f"商家[{index}] 缺少 lng/lat，且未提供 seed")
+            point = self._frame.random_point(rng)
+            x, y = point.lng, point.lat
         else:
-            clamped = self._grid.clamp(float(x), float(y))
-            x, y = clamped.x, clamped.y
+            clamped = self._frame.clamp(float(x), float(y))
+            x, y = clamped.lng, clamped.lat
 
         if merchant_id is not None:
             merchant = self._session.get(Merchant, int(merchant_id))
             if merchant is None:
                 raise ValueError(f"商家不存在: {merchant_id}")
-            merchant.grid_x = float(x)
-            merchant.grid_y = float(y)
+            merchant.lng = float(x)
+            merchant.lat = float(y)
             if name:
                 merchant.name = str(name)
             if address is not None:
@@ -437,8 +451,8 @@ class SimulationService:
         merchant = Merchant(
             name=str(name or f"仿真商家-{index + 1}"),
             address=str(address or ""),
-            grid_x=float(x),
-            grid_y=float(y),
+            lng=float(x),
+            lat=float(y),
         )
         self._session.add(merchant)
         self._session.flush()
@@ -453,17 +467,17 @@ class SimulationService:
         rider_id = item.get("id")
         name = item.get("name")
         status_raw = item.get("status")
-        x = item.get("grid_x")
-        y = item.get("grid_y")
+        x = item.get("lng")
+        y = item.get("lat")
 
         if x is None or y is None:
             if rng is None:
-                raise ValueError(f"骑手[{index}] 缺少 grid_x/grid_y，且未提供 seed")
-            point = self._grid.random_point(rng)
-            x, y = point.x, point.y
+                raise ValueError(f"骑手[{index}] 缺少 lng/lat，且未提供 seed")
+            point = self._frame.random_point(rng)
+            x, y = point.lng, point.lat
         else:
-            clamped = self._grid.clamp(float(x), float(y))
-            x, y = clamped.x, clamped.y
+            clamped = self._frame.clamp(float(x), float(y))
+            x, y = clamped.lng, clamped.lat
 
         status = RiderStatus.IDLE
         if status_raw is not None:
@@ -473,8 +487,8 @@ class SimulationService:
             rider = self._session.get(Rider, int(rider_id))
             if rider is None:
                 raise ValueError(f"骑手不存在: {rider_id}")
-            rider.grid_x = float(x)
-            rider.grid_y = float(y)
+            rider.lng = float(x)
+            rider.lat = float(y)
             if name:
                 rider.name = str(name)
             if status_raw is not None:
@@ -484,8 +498,8 @@ class SimulationService:
         rider = Rider(
             name=str(name or f"仿真骑手-{index + 1}"),
             status=status,
-            grid_x=float(x),
-            grid_y=float(y),
+            lng=float(x),
+            lat=float(y),
         )
         self._session.add(rider)
         self._session.flush()

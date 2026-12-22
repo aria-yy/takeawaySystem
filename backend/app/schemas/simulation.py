@@ -12,16 +12,18 @@ from app.schemas.order import OrderRead
 from app.schemas.rider import RiderRead
 
 
-class GridMapRead(BaseModel):
-    width: float
-    height: float
-    margin: float
-    px_per_km_step: float
+class GeoFrameRead(BaseModel):
+    """仿真地理包围盒（GCJ-02 经纬度）。"""
+
+    min_lng: float
+    max_lng: float
+    min_lat: float
+    max_lat: float
 
 
 class SimulationStatusRead(BaseModel):
     seed: Optional[int] = None
-    map: GridMapRead
+    map: GeoFrameRead
     merchant_count: int
     rider_count: int
     order_count: int
@@ -78,16 +80,16 @@ class PlaceMerchantSpec(BaseModel):
     id: Optional[int] = None
     name: Optional[str] = Field(default=None, min_length=1, max_length=128)
     address: Optional[str] = None
-    grid_x: Optional[float] = None
-    grid_y: Optional[float] = None
+    lng: Optional[float] = None
+    lat: Optional[float] = None
 
 
 class PlaceRiderSpec(BaseModel):
     id: Optional[int] = None
     name: Optional[str] = Field(default=None, min_length=1, max_length=64)
     status: Optional[RiderStatus] = None
-    grid_x: Optional[float] = None
-    grid_y: Optional[float] = None
+    lng: Optional[float] = None
+    lat: Optional[float] = None
 
 
 class PlaceEntitiesRequest(BaseModel):

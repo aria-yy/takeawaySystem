@@ -1,11 +1,11 @@
-"""订单 ORM → 读模型映射（补齐商家/骑手名、示意路程与路线）。"""
+"""订单 ORM → 读模型映射（补齐商家/骑手名、真实路程与路线）。"""
 
 from __future__ import annotations
 
-import math
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from app.dispatch.geo import HaversineDistanceProvider
 from app.models.enums import OrderStatus
 from app.models.order import Order
 from app.schemas.order import OrderRead
@@ -30,14 +30,25 @@ class OrderMapper:
             dropoff_address=order.dropoff_address,
             required_delivery_at=order.required_delivery_at,
             estimated_prep_minutes=order.estimated_prep_minutes,
-            pickup_x=order.pickup_x,
-            pickup_y=order.pickup_y,
-            dropoff_x=order.dropoff_x,
-            dropoff_y=order.dropoff_y,
+            pickup_lng=order.pickup_lng,
+            pickup_lat=order.pickup_lat,
+            dropoff_lng=order.dropoff_lng,
+            dropoff_lat=order.dropoff_lat,
             route_points=route,
             progress=float(order.progress or 0.0),
             eta_at=order.eta_at,
+            pickup_eta_at=order.pickup_eta_at,
             distance_km=cls._distance_km(route),
+            real_distance_km=(
+                float(order.real_distance_km)
+                if order.real_distance_km is not None
+                else None
+            ),
+            real_duration_minutes=(
+                float(order.real_duration_minutes)
+                if order.real_duration_minutes is not None
+                else None
+            ),
             is_overdue=cls._is_overdue(order, now),
             created_at=order.created_at,
         )
@@ -72,14 +83,14 @@ class OrderMapper:
             if len(points) >= 2:
                 return points
         if (
-            order.pickup_x is not None
-            and order.pickup_y is not None
-            and order.dropoff_x is not None
-            and order.dropoff_y is not None
+            order.pickup_lng is not None
+            and order.pickup_lat is not None
+            and order.dropoff_lng is not None
+            and order.dropoff_lat is not None
         ):
             return [
-                [float(order.pickup_x), float(order.pickup_y)],
-                [float(order.dropoff_x), float(order.dropoff_y)],
+                [float(order.pickup_lng), float(order.pickup_lat)],
+                [float(order.dropoff_lng), float(order.dropoff_lat)],
             ]
         return None
 
@@ -87,10 +98,11 @@ class OrderMapper:
     def _distance_km(route: Optional[list[list[float]]]) -> float:
         if not route or len(route) < 2:
             return 0.0
-        total_px = 0.0
+        provider = HaversineDistanceProvider()
+        total_m = 0.0
         for index in range(1, len(route)):
-            x0, y0 = route[index - 1]
-            x1, y1 = route[index]
-            total_px += math.hypot(x1 - x0, y1 - y0)
-        # 与前端 scenario.createOrder 一致：约 90 示意像素 ≈ 0.1 km 步进
-        return round(total_px / 90) / 10
+            total_m += provider.distance_m(
+                (route[index - 1][0], route[index - 1][1]),
+                (route[index][0], route[index][1]),
+            )
+        return round(total_m / 100) / 10

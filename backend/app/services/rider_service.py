@@ -35,8 +35,8 @@ class RiderService:
         rider = Rider(
             name=payload.name,
             status=payload.status,
-            grid_x=payload.grid_x,
-            grid_y=payload.grid_y,
+            lng=payload.lng,
+            lat=payload.lat,
         )
         self._session.add(rider)
         self._session.commit()
@@ -55,7 +55,7 @@ class RiderService:
             return None, None
 
         before_status = rider.status
-        before_pos = (rider.grid_x, rider.grid_y)
+        before_pos = (rider.lng, rider.lat)
         data = payload.model_dump(exclude_unset=True)
         for key, value in data.items():
             setattr(rider, key, value)
@@ -64,8 +64,8 @@ class RiderService:
 
         status_changed = "status" in data and rider.status != before_status
         position_changed = (
-            ("grid_x" in data or "grid_y" in data)
-            and (rider.grid_x, rider.grid_y) != before_pos
+            ("lng" in data or "lat" in data)
+            and (rider.lng, rider.lat) != before_pos
         )
         # Offline → online or idle again should replan; position drift alone also can.
         should_replan = status_changed or (
@@ -92,7 +92,7 @@ class RiderService:
             .options(joinedload(Order.merchant), joinedload(Order.rider))
             .where(
                 Order.rider_id == rider_id,
-                Order.status == OrderStatus.DELIVERING,
+                Order.status.in_([OrderStatus.DELIVERING, OrderStatus.PICKED_UP]),
             )
             .order_by(Order.id.asc())
         )
@@ -102,7 +102,7 @@ class RiderService:
         stmt = (
             select(Order.rider_id, func.count())
             .where(
-                Order.status == OrderStatus.DELIVERING,
+                Order.status.in_([OrderStatus.DELIVERING, OrderStatus.PICKED_UP]),
                 Order.rider_id.is_not(None),
             )
             .group_by(Order.rider_id)
@@ -120,8 +120,8 @@ class RiderService:
             id=rider.id,
             name=rider.name,
             status=rider.status,
-            grid_x=rider.grid_x,
-            grid_y=rider.grid_y,
+            lng=rider.lng,
+            lat=rider.lat,
             active_order_count=active_order_count,
         )
 

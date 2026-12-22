@@ -3,6 +3,7 @@ import {
   riders as seedRiders,
   type Order,
   type Rider,
+  isDeliveringStage,
 } from './scenario'
 import type { DispatchMetrics } from './metrics'
 import { computeMetrics } from './metrics'
@@ -81,7 +82,7 @@ export function previewGreedy(source: Order[], fleet: Rider[] = seedRiders): Str
   }
   const load = new Map(fleet.map(rider => [
     rider.name,
-    source.filter(order => order.rider === rider.name && order.stage === '配送中').length,
+    source.filter(order => order.rider === rider.name && isDeliveringStage(order.stage)).length,
   ]))
   const chosen = new Map<number, { rider: string; note: string; eta: string }>()
   for (const order of pending) {
@@ -123,7 +124,7 @@ export function previewRules(source: Order[], fleet: Rider[] = seedRiders): Stra
   }
   const load = new Map(fleet.map(rider => [
     rider.name,
-    source.filter(order => order.rider === rider.name && order.stage === '配送中').length,
+    source.filter(order => order.rider === rider.name && isDeliveringStage(order.stage)).length,
   ]))
   const chosen = new Map<number, { rider: string; note: string; eta: string }>()
   for (const order of pending) {

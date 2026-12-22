@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
-import math
 from datetime import datetime
 from typing import Optional, Sequence
 
 from app.dispatch.base import DispatchPlanner
+from app.dispatch.geo import DistanceProvider, HaversineDistanceProvider
 from app.dispatch.types import Assignment, PlanMerchant, PlanOrder, PlanRider, RouteStop
 
 
 class GreedyPlanner(DispatchPlanner):
     """Baseline «抢单/贪心» mode for strategy comparison."""
+
+    def __init__(self, *, distance: DistanceProvider | None = None) -> None:
+        self._distance_provider = distance or HaversineDistanceProvider()
 
     def plan(
         self,
@@ -32,10 +35,7 @@ class GreedyPlanner(DispatchPlanner):
             pick = min(
                 riders,
                 key=lambda rider: (
-                    math.hypot(
-                        rider.position[0] - order.pickup[0],
-                        rider.position[1] - order.pickup[1],
-                    ),
+                    self._distance_provider.distance_m(rider.position, order.pickup),
                     rider.id,
                 ),
             )
@@ -43,14 +43,14 @@ class GreedyPlanner(DispatchPlanner):
                 RouteStop(
                     order_id=order.id,
                     kind="pickup",
-                    x=order.pickup[0],
-                    y=order.pickup[1],
+                    lng=order.pickup[0],
+                    lat=order.pickup[1],
                 ),
                 RouteStop(
                     order_id=order.id,
                     kind="dropoff",
-                    x=order.dropoff[0],
-                    y=order.dropoff[1],
+                    lng=order.dropoff[0],
+                    lat=order.dropoff[1],
                 ),
             )
             assignments.append(

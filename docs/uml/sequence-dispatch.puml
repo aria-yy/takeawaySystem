@@ -1,0 +1,46 @@
+' 顺序图（UML 2.x）—— 智能体「感知-决策-执行」闭环：商家接单触发自动派单（GA 模式）
+' 渲染方式：VSCode PlantUML 插件，或粘贴到 https://www.plantuml.com/plantuml
+@startuml
+skinparam sequenceMessageAlign center
+
+actor "商家" as Merchant
+participant "OrderRouter" as Api
+participant "OrderService" as Svc
+participant "DispatchService" as Dispatch
+participant "DispatchPlanner\n(GeneticPDPTWSolver)" as Agent
+participant "RouteEvaluator" as Eval
+participant "DatabaseManager\n(ORM)" as DB
+actor "骑手" as Rider
+
+Merchant -> Api : POST /api/orders/{id}/accept
+Api -> Svc : accept(order_id)
+Svc -> DB : 更新订单状态 → 待派池
+Svc -> Dispatch : replan(trigger="order_accepted", mode="ga")
+
+== 感知 ==
+Dispatch -> DB : 读取待派订单 / 骑手 / 商家
+DB --> Dispatch : ORM 快照
+Dispatch -> Dispatch : OrderMapper 转纯 dataclass\n(PlanOrder / PlanRider / PlanMerchant)
+
+== 决策（遗传算法求解 PDPTW）==
+Dispatch -> Agent : plan(orders, riders, merchants, now)
+Agent -> Agent : 初始化种群 Chromosome\n(取送顺序 + 骑手分配)
+loop 迭代至收敛（GeneticConfig）
+  Agent -> Eval : evaluate(chromosome)
+  Eval -> Eval : 逐骑手解码路线 RouteStop\n适应度 = 超时单×10000 + 总时长
+  Eval --> Agent : EvaluatedPlan(FitnessBreakdown)
+  Agent -> Agent : 选择 / 交叉 / 变异\n(GeneticOperators)
+end
+Agent --> Dispatch : list[Assignment]（最优路线）
+
+== 执行 ==
+Dispatch -> DB : 写回 Assignment / 订单指派
+Dispatch --> Svc : DispatchResult(触发原因, 模式, 指派)
+Svc --> Api : AcceptOrderResponse
+Api --> Merchant : 202 接单成功，已派单
+
+Rider -> Api : POST /api/riders/{id}/location | pickup | complete
+Api -> Svc : 状态/位置变更
+Svc -> Dispatch : replan(trigger=...)
+note right of Dispatch : 骑手状态变更、订单送达\n均自动触发重规划（闭环持续运行）
+@enduml

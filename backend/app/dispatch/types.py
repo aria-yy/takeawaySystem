@@ -43,12 +43,12 @@ class PlanMerchant:
 
 @dataclass(frozen=True)
 class RouteStop:
-    """骑手路径上的一个取/送节点。"""
+    """骑手路径上的一个取/送节点（GCJ-02 经纬度）。"""
 
     order_id: int
     kind: Literal["pickup", "dropoff"]
-    x: float
-    y: float
+    lng: float
+    lat: float
     eta: Optional[datetime] = None
     late: bool = False
 

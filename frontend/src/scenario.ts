@@ -1,7 +1,7 @@
 export type Point = [number, number]
 
 // A single simulated snapshot. Route coordinates share the atlas's 1000 × 800 viewBox.
-export type Stage = '待接单' | '待派单' | '配送中'
+export type Stage = '待接单' | '待派单' | '取餐中' | '配送中'
 
 export type Order = {
   id: number
@@ -15,6 +15,8 @@ export type Order = {
   prep?: number
   rider?: string
   eta?: string
+  /** 分段 ETA：骑手预计到店取餐时刻（有值时为已派单状态） */
+  pickupEta?: string
   km: number
   route: Point[]
   progress: number
@@ -22,6 +24,8 @@ export type Order = {
   riderId?: number
   /** API `is_overdue`；有值时优先于 eta/due 本地推断 */
   overdue?: boolean
+  /** 高德真实路网的行驶耗时（分钟，已含实时路况系数）；直线降级时为空 */
+  realDuration?: number | null
 }
 
 export type Rider = {
@@ -123,7 +127,7 @@ export function assignByRules(source: Order[]) {
     return { orders: source, notes: ['没有待派订单。待接单要先由商家填写出餐时间并接单。'] }
   }
   const load = new Map(riders.map(rider => [
-    rider.name, source.filter(order => order.rider === rider.name && order.stage === '配送中').length,
+    rider.name, source.filter(order => order.rider === rider.name && isDeliveringStage(order.stage)).length,
   ]))
   const chosen = new Map<number, { rider: string; note: string }>()
   for (const order of pending) {
@@ -177,8 +181,19 @@ export function assignByGreedy(source: Order[]) {
   }
 }
 
+/**配送类状态（取餐中/配送中）统称，供筛选、指标与地图判定。 */
+export function isDeliveringStage(stage: Stage): boolean {
+  return stage === '配送中' || stage === '取餐中'
+}
+
 export function stageClass(stage: Stage) {
-  return stage === '配送中' ? 'en-route' : stage === '待接单' ? 'incoming' : 'waiting'
+  return stage === '配送中'
+    ? 'en-route'
+    : stage === '取餐中'
+      ? 'picking'
+      : stage === '待接单'
+        ? 'incoming'
+        : 'waiting'
 }
 
 export function pointAlong(route: Point[], progress: number): Point {

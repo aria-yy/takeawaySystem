@@ -1,4 +1,4 @@
-"""遗传 PDPTW 调度：无数据库单测。"""
+"""遗传 PDPTW 调度：无数据库单测（地理坐标 GCJ-02 语义）。"""
 
 from __future__ import annotations
 
@@ -7,10 +7,15 @@ from datetime import datetime, timedelta, timezone
 from app.dispatch.ga import GeneticConfig, GeneticPDPTWSolver
 from app.dispatch.ga.chromosome import Chromosome, build_stop_sequence, orders_for_rider
 from app.dispatch.ga.evaluator import RouteEvaluator
+from app.dispatch.geo import HaversineDistanceProvider
 from app.dispatch.greedy import GreedyPlanner
 from app.dispatch.rules import RulesPlanner
 from app.dispatch.types import PlanOrder, PlanRider
 from app.services.dispatch_service import DispatchService
+
+# 华强北（东）与上下沙（西）两个锚点，偏移量 0.001° lng ≈ 100 米
+EAST = (114.0800, 22.5400)
+WEST = (114.0400, 22.5200)
 
 
 def _service_for_plan(config: GeneticConfig) -> DispatchService:
@@ -28,16 +33,16 @@ def _orders_two_tight() -> list[PlanOrder]:
         PlanOrder(
             id=1,
             order_no="A",
-            pickup=(100.0, 100.0),
-            dropoff=(140.0, 100.0),
+            pickup=(114.0790, 22.5410),
+            dropoff=(114.0760, 22.5390),
             ready_at=now,
             due_at=now + timedelta(minutes=20),
         ),
         PlanOrder(
             id=2,
             order_no="B",
-            pickup=(800.0, 600.0),
-            dropoff=(860.0, 620.0),
+            pickup=(114.0410, 22.5210),
+            dropoff=(114.0390, 22.5195),
             ready_at=now,
             due_at=now + timedelta(minutes=20),
         ),
@@ -46,8 +51,8 @@ def _orders_two_tight() -> list[PlanOrder]:
 
 def _riders_two() -> list[PlanRider]:
     return [
-        PlanRider(id=10, name="东骑手", position=(120.0, 110.0), active_load=0),
-        PlanRider(id=11, name="西骑手", position=(790.0, 590.0), active_load=0),
+        PlanRider(id=10, name="东骑手", position=EAST, active_load=0),
+        PlanRider(id=11, name="西骑手", position=WEST, active_load=0),
     ]
 
 
@@ -62,21 +67,29 @@ def test_build_stop_sequence_respects_precedence() -> None:
     assert stops == [(0, "pickup"), (0, "dropoff"), (1, "pickup"), (1, "dropoff")]
 
 
+def test_haversine_sanity() -> None:
+    """华强北 → 市民中心约 1.5 km 量级；路线系数后更大。"""
+    provider = HaversineDistanceProvider(road_factor=1.0)
+    plain = provider.distance_m((114.1090, 22.5465), (114.0575, 22.5470))
+    assert 4_000.0 < plain < 6_500.0  # ≈5km 直线
+    assert provider.distance_m((114.0, 22.0), (114.0, 22.0)) == 0.0
+
+
 def test_evaluator_marks_overtime_when_due_impossible() -> None:
     now = datetime(2026, 12, 17, 4, 0, tzinfo=timezone.utc)
     orders = [
         PlanOrder(
             id=1,
             order_no="late",
-            pickup=(0.0, 0.0),
-            dropoff=(900.0, 0.0),
+            pickup=(114.0400, 22.5200),
+            dropoff=(114.1100, 22.5500),  # 跨区约 8 km
             ready_at=now,
             due_at=now + timedelta(minutes=1),
         )
     ]
-    riders = [PlanRider(id=1, name="r", position=(0.0, 0.0))]
+    riders = [PlanRider(id=1, name="r", position=(114.0400, 22.5200))]
     chrom = Chromosome(assignment=(0,), priority=(0,))
-    config = GeneticConfig(speed_units_per_minute=50.0, overtime_weight=10_000.0)
+    config = GeneticConfig(speed_m_per_minute=50.0, overtime_weight=10_000.0)
     result = RouteEvaluator(config).evaluate(chrom, orders, riders, now=now)
     assert result.fitness.overtime_count == 1
     assert result.fitness.score >= 10_000.0
@@ -109,7 +122,7 @@ def test_genetic_prefers_split_to_reduce_overtime() -> None:
             elite_count=3,
             seed=11,
             overtime_weight=10_000.0,
-            speed_units_per_minute=80.0,
+            speed_m_per_minute=350.0,
         )
     )
     assignments = solver.plan(_orders_two_tight(), _riders_two(), mode="ga", now=now)
@@ -152,30 +165,30 @@ def test_priority_genes_affect_fitness() -> None:
         PlanOrder(
             id=1,
             order_no="A",
-            pickup=(0.0, 0.0),
-            dropoff=(200.0, 0.0),
+            pickup=(114.0700, 22.5350),
+            dropoff=(114.0760, 22.5350),  # 东
             ready_at=now,
             due_at=now + timedelta(minutes=60),
         ),
         PlanOrder(
             id=2,
             order_no="B",
-            pickup=(10.0, 0.0),
-            dropoff=(10.0, 200.0),
+            pickup=(114.0702, 22.5351),
+            dropoff=(114.0650, 22.5352),  # 西
             ready_at=now,
             due_at=now + timedelta(minutes=60),
         ),
         PlanOrder(
             id=3,
             order_no="C",
-            pickup=(20.0, 0.0),
-            dropoff=(20.0, 100.0),
+            pickup=(114.0704, 22.5352),
+            dropoff=(114.0705, 22.5410),  # 北
             ready_at=now,
             due_at=now + timedelta(minutes=60),
         ),
     ]
-    riders = [PlanRider(id=1, name="r", position=(0.0, 0.0))]
-    config = GeneticConfig(speed_units_per_minute=80.0)
+    riders = [PlanRider(id=1, name="r", position=(114.0700, 22.5350))]
+    config = GeneticConfig(speed_m_per_minute=350.0)
     evaluator = RouteEvaluator(config)
     score_a = evaluator.evaluate(
         Chromosome(assignment=(0, 0, 0), priority=(0, 1, 2)),
@@ -184,7 +197,7 @@ def test_priority_genes_affect_fitness() -> None:
         now=now,
     ).fitness.score
     score_b = evaluator.evaluate(
-        Chromosome(assignment=(0, 0, 0), priority=(2, 1, 0)),
+        Chromosome(assignment=(0, 0, 0), priority=(1, 2, 0)),
         orders,
         riders,
         now=now,
@@ -200,3 +213,119 @@ def test_plan_mode_aliases_genetic() -> None:
         _orders_two_tight(), _riders_two(), mode="genetic", now=now
     )
     assert len(via_ga) == len(via_genetic) == 2
+
+
+# ---------------------------------------------------------------------------
+# Memetic 局部搜索 / 时间预算 / 热启动 / 收敛统计
+# ---------------------------------------------------------------------------
+
+
+def test_local_search_never_increases_score() -> None:
+    """终解 polish 必须不劣于未启用局部搜索的解（同 seed 同实例）。"""
+    now = datetime(2026, 12, 17, 4, 0, tzinfo=timezone.utc)
+    orders = [
+        PlanOrder(
+            id=i + 1,
+            order_no=f"O{i + 1}",
+            pickup=(114.0600 + i * 0.004, 22.5300 + (i % 3) * 0.003),
+            dropoff=(114.0450 + (i % 4) * 0.005, 22.5200 + i * 0.002),
+            ready_at=now,
+            due_at=now + timedelta(minutes=30 + i * 5),
+        )
+        for i in range(8)
+    ]
+    riders = [
+        PlanRider(id=1, name="r1", position=(114.0550, 22.5350), active_load=0),
+        PlanRider(id=2, name="r2", position=(114.0700, 22.5280), active_load=0),
+    ]
+    base = GeneticConfig(
+        population_size=24,
+        generations=30,
+        elite_count=3,
+        seed=42,
+        local_search_enabled=False,
+    )
+    memetic = GeneticConfig(
+        population_size=24,
+        generations=30,
+        elite_count=3,
+        seed=42,
+        local_search_enabled=True,
+    )
+    plain = GeneticPDPTWSolver(base).solve_detailed(
+        orders, riders, mode="ga", now=now
+    )
+    hybrid = GeneticPDPTWSolver(memetic).solve_detailed(
+        orders, riders, mode="ga", now=now
+    )
+    assert hybrid.best_score <= plain.best_score + 1e-6
+    assert len(hybrid.assignments) == len(orders)
+
+
+def test_time_budget_stops_early() -> None:
+    """time_budget_ms 生效时提前停止，且 stop_reason 记录为 time_budget。"""
+    now = datetime(2026, 12, 17, 4, 0, tzinfo=timezone.utc)
+    orders = _orders_two_tight()
+    riders = _riders_two()
+    config = GeneticConfig(
+        population_size=40,
+        generations=500,
+        seed=5,
+        time_budget_ms=5,
+    )
+    result = GeneticPDPTWSolver(config).solve_detailed(
+        orders, riders, mode="ga", now=now
+    )
+    assert result.stop_reason == "time_budget"
+    assert result.generations_run < 500
+    assert result.wall_ms < 5_000.0
+
+
+def test_max_evaluations_stops_early() -> None:
+    now = datetime(2026, 12, 17, 4, 0, tzinfo=timezone.utc)
+    config = GeneticConfig(
+        population_size=16,
+        generations=200,
+        seed=5,
+        max_evaluations=30,
+    )
+    result = GeneticPDPTWSolver(config).solve_detailed(
+        _orders_two_tight(), _riders_two(), mode="ga", now=now
+    )
+    assert result.stop_reason == "max_evaluations"
+    # 预算按代检查：溢出 ≤ 一代的子代评估数 + 终解评估
+    assert result.evaluations <= 30 + 16 + 4
+
+
+def test_warm_start_chromosome_is_used() -> None:
+    """注入与最优解一致的 warm 染色体后，warm_started 应为 True。"""
+    now = datetime(2026, 12, 17, 4, 0, tzinfo=timezone.utc)
+    orders = _orders_two_tight()
+    riders = _riders_two()
+    warm = Chromosome(assignment=(0, 1), priority=(0, 1))
+    result = GeneticPDPTWSolver(
+        GeneticConfig(population_size=16, generations=10, seed=9)
+    ).solve_detailed(orders, riders, mode="ga", now=now, warm_chromosome=warm)
+    assert result.warm_started is True
+    assert len(result.assignments) == 2
+
+
+def test_solve_detailed_reports_convergence() -> None:
+    """收敛统计齐全：score_history 单调不增、统计字段可序列化。"""
+    now = datetime(2026, 12, 17, 4, 0, tzinfo=timezone.utc)
+    config = GeneticConfig(population_size=24, generations=40, seed=3)
+    result = GeneticPDPTWSolver(config).solve_detailed(
+        _orders_two_tight(), _riders_two(), mode="ga", now=now
+    )
+    assert result.generations_run == 40
+    # 每代评估子代（pop - elite）个
+    assert result.evaluations >= 40 * (24 - 4)
+    assert result.score_history[0] == result.initial_best_score
+    assert result.score_history[-1] == result.best_score
+    assert all(
+        later <= earlier + 1e-9
+        for earlier, later in zip(result.score_history, result.score_history[1:])
+    )
+    stats = result.to_dict()
+    assert stats["stop_reason"] == "generations"
+    assert stats["evaluations"] == result.evaluations

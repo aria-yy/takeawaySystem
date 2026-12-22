@@ -1,0 +1,158 @@
+' 类图（UML 2.x）—— 分层架构与调度智能体
+' 渲染方式：VSCode PlantUML 插件，或粘贴到 https://www.plantuml.com/plantuml
+@startuml
+skinparam classAttributeIconSize 0
+
+class TakeawayApplication {
+  - settings : AppSettings
+  - db : DatabaseManager
+  + create() : FastAPI
+}
+
+class AppSettings
+class DatabaseManager
+
+package "api（路由层）" {
+  class HealthRouter
+  class OrderRouter
+  class MerchantRouter
+  class RiderRouter
+  class DispatchRouter
+  class SimulationRouter
+}
+
+package "services（业务层）" {
+  class OrderService
+  class MerchantService
+  class RiderService
+  class DispatchService {
+    + plan(orders, riders, merchants, mode, now) : list[Assignment]
+    + replan(trigger, mode) : DispatchResult
+    - _sensing_maps(riders)
+  }
+  class OrderMapper
+  class SeedService
+}
+
+package "dispatch（智能体）" {
+  abstract class DispatchPlanner {
+    + {abstract} plan(orders, riders, merchants, now) : list[Assignment]
+  }
+  class RulesPlanner {
+    - _pick_urgent()
+    - _pick_batch_merchant()
+    - _pick_load_balance()
+  }
+  class GreedyPlanner
+  class GeneticPDPTWSolver {
+    + solve_detailed() : GAPlanResult
+    - _evolve()
+  }
+  class GeneticConfig
+  class Chromosome
+  class GeneticOperators
+  class RouteEvaluator {
+    + evaluate(chromosome) : EvaluatedPlan
+    + decode_routes(chromosome) : dict
+  }
+  class RouteLocalSearch {
+    + improve_route(stops) : StopSeq
+    + improve_chromosome(chromosome) : Chromosome
+  }
+  class GAPlanResult {
+    generations_run : int
+    evaluations : int
+    score_history : list[float]
+    wall_ms : float
+  }
+  class FitnessBreakdown
+  class EvaluatedPlan
+}
+
+package "dispatch/geo（距离抽象）" {
+  abstract class DistanceProvider {
+    + {abstract} distance_m(a, b) : float
+  }
+  class HaversineDistanceProvider {
+    road_factor : float = 1.35
+  }
+}
+
+package "dispatch/types（纯 dataclass 快照）" {
+  class PlanOrder
+  class PlanRider
+  class PlanMerchant
+  class RouteStop
+  class Assignment
+}
+
+package "simulation（可复现仿真）" {
+  class GridMap
+  class OrderGenerator
+  class SimulationCatalog
+  class SimulationService
+}
+
+package "models（SQLAlchemy ORM）" {
+  class Order
+  class Merchant
+  class Rider
+  class RiderStatus
+  class OrderStatus
+}
+
+TakeawayApplication *-- AppSettings
+TakeawayApplication *-- DatabaseManager
+TakeawayApplication o-- HealthRouter
+TakeawayApplication o-- OrderRouter
+TakeawayApplication o-- MerchantRouter
+TakeawayApplication o-- RiderRouter
+TakeawayApplication o-- DispatchRouter
+TakeawayApplication o-- SimulationRouter
+OrderRouter ..> OrderService
+MerchantRouter ..> MerchantService
+RiderRouter ..> RiderService
+DispatchRouter ..> DispatchService
+SimulationRouter ..> SimulationService
+OrderService ..> DispatchService
+RiderService ..> DispatchService
+DispatchService --> OrderMapper
+DispatchService ..> DispatchPlanner
+SeedService ..> DatabaseManager
+
+DispatchPlanner <|-- RulesPlanner
+DispatchPlanner <|-- GreedyPlanner
+DispatchPlanner <|-- GeneticPDPTWSolver
+GeneticPDPTWSolver *-- GeneticConfig
+GeneticPDPTWSolver *-- GeneticOperators
+GeneticPDPTWSolver ..> RouteEvaluator
+GeneticPDPTWSolver ..> RouteLocalSearch
+GeneticPDPTWSolver ..> GAPlanResult
+RouteEvaluator ..> Chromosome
+RouteEvaluator ..> EvaluatedPlan
+RouteEvaluator ..> DistanceProvider
+RouteLocalSearch ..> DistanceProvider
+RouteEvaluator ..> RouteLocalSearch : decode_routes 精修
+RouteEvaluator ..> Chromosome
+RouteEvaluator ..> EvaluatedPlan
+EvaluatedPlan *-- FitnessBreakdown
+DistanceProvider <|-- HaversineDistanceProvider
+
+DispatchService ..> PlanOrder
+DispatchService ..> PlanRider
+DispatchService ..> PlanMerchant
+DispatchService ..> Assignment
+DispatchPlanner ..> PlanOrder
+DispatchPlanner ..> PlanRider
+Assignment *-- RouteStop
+
+SimulationService *-- GridMap
+SimulationService ..> OrderGenerator
+OrderGenerator ..> SimulationCatalog
+
+OrderService ..> Order
+RiderService ..> Rider
+MerchantService ..> Merchant
+Order --> OrderStatus
+Rider --> RiderStatus
+@enduml

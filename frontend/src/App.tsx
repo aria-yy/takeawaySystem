@@ -10,6 +10,7 @@ import {
   ChevronRight, ClipboardList, Clock3, Map, Maximize, Minimize, Moped, Plus, Scale, Store,
 } from 'lucide-react'
 import { themes, defaultThemeSlug } from './astryx-themes'
+import { looksLikeGeo } from './geo'
 import { DispatchMap } from './DispatchMap'
 import { PlaceOrder } from './PlaceOrder'
 import { MerchantDesk } from './MerchantDesk'
@@ -30,6 +31,7 @@ import {
   riders as seedRiders,
   shops as seedShops,
   stageClass,
+  isDeliveringStage,
   type Order,
   type Place,
   type Rider,
@@ -63,11 +65,11 @@ function QueueRow({ item, selected, onSelect }: {
   item: Order; selected: boolean; onSelect: () => void
 }) {
   return (
-    <button className="queue-row" onClick={onSelect} aria-pressed={selected}>
+    <button className={`queue-row${item.overdue ? ' queue-overdue' : ''}`} onClick={onSelect} aria-pressed={selected}>
       <HStack align="center" gap={2}>
         <strong>#{orderLabel(item)}</strong>
-        <small className={`stage ${stageClass(item.stage)}`}>{item.stage}</small>
-        <time><Clock3 size={14} />{item.due} 前送达</time>
+        <small className={`stage ${stageClass(item.stage)}${item.overdue ? ' stage-overdue' : ''}`}>{item.stage}</small>
+        <time><Clock3 size={14} />{item.due} 前送达{item.overdue ? ' · 已超时' : ''}</time>
       </HStack>
       <VStack gap={2} className="stops">
         <b>{item.shop}</b>
@@ -134,7 +136,9 @@ export default function App() {
   const dispatchable = book.filter(order => order.stage !== '待接单')
   const matches = dispatchable.filter(order =>
     `#${orderLabel(order)} ${order.shop} ${order.item} ${order.address} ${order.rider ?? ''}`.includes(query.trim()))
-  const visible = matches.filter(order => filter === '全部' || order.stage === filter)
+  const visible = matches.filter(order =>
+    filter === '全部'
+    || (filter === '配送中' ? isDeliveringStage(order.stage) : order.stage === filter))
   const active = visible.find(order => order.id === selectedId) ?? visible[0]
 
   const refreshApi = useCallback(async (silent = false) => {
@@ -153,15 +157,15 @@ export default function App() {
       setShopPlaces(merchants.map(merchant => ({
         id: merchant.id,
         name: merchant.name,
-        point: [merchant.grid_x ?? 500, merchant.grid_y ?? 400] as [number, number],
+        point: [merchant.lng ?? 500, merchant.lat ?? 400] as [number, number],
       })))
       setFleetRiders(riders.map(mapApiRider))
       setLoadError('')
-      // Stream C `/api/simulation/status`：种子 + 网格；未就绪则静默
+      // Stream C `/api/simulation/status`：种子 + 福田包围盒；未就绪则静默
       setSimApiNote(simState
         ? [
             `仿真种子 ${simState.seed ?? '—'}`,
-            `${simState.width}×${simState.height}`,
+            simState.map ? `福田 bbox ${simState.map.min_lng}~${simState.map.max_lng}°E` : null,
             simState.order_count != null ? `${simState.order_count} 单` : null,
           ].filter(Boolean).join(' · ')
         : '')
@@ -258,6 +262,18 @@ export default function App() {
     }
     setBusy(true)
     try {
+      // API 模式必须提交 GCJ-02 经纬度：PlaceOrder 的送达点列表来自本地样例
+      // （旧网格像素坐标），非地理坐标时按门店位置生成确定性偏移的送达点。
+      const geoDrop = looksLikeGeo([draft.drop])
+        ? draft.drop
+        : (() => {
+            const seed = draft.address.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0)
+            const jitter = (i: number) => ((seed * (i + 3)) % 7) * 0.0008
+            return [
+              draft.point[0] + 0.004 + jitter(0),
+              draft.point[1] + 0.003 + jitter(1),
+            ] as [number, number]
+          })()
       const [hour, minute] = draft.due.split(':').map(Number)
       // 与 mapper / 后端展示一致：按 Asia/Shanghai 墙钟写入送达要求。
       const day = new Intl.DateTimeFormat('en-CA', {
@@ -275,11 +291,11 @@ export default function App() {
         pickup_address: draft.shop,
         dropoff_address: draft.address,
         required_delivery_at: dueAt.toISOString(),
-        pickup_x: draft.point[0],
-        pickup_y: draft.point[1],
-        dropoff_x: draft.drop[0],
-        dropoff_y: draft.drop[1],
-        route_points: [draft.point, draft.drop],
+        pickup_lng: draft.point[0],
+        pickup_lat: draft.point[1],
+        dropoff_lng: geoDrop[0],
+        dropoff_lat: geoDrop[1],
+        route_points: [draft.point, geoDrop],
       })
       if (modeRef.current !== 'api') return undefined
       await refreshApi(true)
@@ -398,7 +414,7 @@ export default function App() {
               orderCount: book.length,
               pendingAccept: book.filter(o => o.stage === '待接单').length,
               pendingDispatch: book.filter(o => o.stage === '待派单').length,
-              delivering: book.filter(o => o.stage === '配送中').length,
+              delivering: book.filter(o => isDeliveringStage(o.stage)).length,
               lateCount: row.late_count ?? 0,
               overtimeRate: row.overtime_rate ?? null,
               totalKm: row.total_distance_km ?? computeMetrics(book).totalKm,
@@ -526,9 +542,11 @@ export default function App() {
             order={active}
             fleet={book}
             riders={fleetRiders}
+            places={shopPlaces}
             onSelect={item => showRoute(item, { keepWide: wide })}
             wide={wide}
             showMetrics={wide}
+            geoMode={mode === 'api'}
           /> :
             <VStack className="empty-map" align="center" justify="center" gap={3}>
               <Heading level={3}>{loading ? '加载中…' : '暂无配送路线'}</Heading>

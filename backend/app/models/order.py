@@ -50,14 +50,19 @@ class Order(Base):
         nullable=True,
     )
     estimated_prep_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    pickup_x: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    pickup_y: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    dropoff_x: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    dropoff_y: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    # 示意路线折线（与前端 SVG 1000×800 坐标系一致）；缺省时由取送点直线补齐。
+    pickup_lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    pickup_lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    dropoff_lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    dropoff_lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # 路线折线：派单写回时为高德真实路网路径（骑手→门店→送达点），降级时为直线
     route_points: Mapped[Optional[list[Any]]] = mapped_column(JSON, nullable=True)
     progress: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     eta_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 高德真实路网的行驶路程（公里）与耗时（分钟）；直线降级时为空
+    real_distance_km: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    real_duration_minutes: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # 分段 ETA：骑手预计到店取餐时刻（ETA 送达时刻即 eta_at）
+    pickup_eta_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

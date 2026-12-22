@@ -59,11 +59,21 @@ class OrderService:
         )
         return self._session.scalars(stmt).unique().first()
 
+    @staticmethod
+    def _validate_coord(lng: Optional[float], lat: Optional[float], label: str) -> None:
+        """GCJ-02 范围防线：拒绝网格像素等非法坐标混入（否则路线规划/距离全部失真）。"""
+        if lng is None or lat is None:
+            return
+        if not (70 <= lng <= 140 and 5 <= lat <= 55):
+            raise ValueError(f"{label}坐标非法（应为 GCJ-02 经纬度）：({lng}, {lat})")
+
     def create_order(self, payload: OrderCreate) -> Order:
         order_no = payload.order_no or self._next_order_no()
         pickup = payload.pickup_address
-        pickup_x = payload.pickup_x
-        pickup_y = payload.pickup_y
+        pickup_lng = payload.pickup_lng
+        pickup_lat = payload.pickup_lat
+        self._validate_coord(payload.dropoff_lng, payload.dropoff_lat, "送达点")
+        self._validate_coord(pickup_lng, pickup_lat, "取餐点")
         if payload.merchant_id is not None:
             from app.models.merchant import Merchant
 
@@ -71,20 +81,20 @@ class OrderService:
             if merchant is not None:
                 if not pickup:
                     pickup = merchant.name
-                if pickup_x is None:
-                    pickup_x = merchant.grid_x
-                if pickup_y is None:
-                    pickup_y = merchant.grid_y
+                if pickup_lng is None:
+                    pickup_lng = merchant.lng
+                if pickup_lat is None:
+                    pickup_lat = merchant.lat
         route = payload.route_points
         if route is None and (
-            pickup_x is not None
-            and pickup_y is not None
-            and payload.dropoff_x is not None
-            and payload.dropoff_y is not None
+            pickup_lng is not None
+            and pickup_lat is not None
+            and payload.dropoff_lng is not None
+            and payload.dropoff_lat is not None
         ):
             route = [
-                [float(pickup_x), float(pickup_y)],
-                [float(payload.dropoff_x), float(payload.dropoff_y)],
+                [float(pickup_lng), float(pickup_lat)],
+                [float(payload.dropoff_lng), float(payload.dropoff_lat)],
             ]
         order = Order(
             order_no=order_no,
@@ -93,10 +103,10 @@ class OrderService:
             pickup_address=pickup,
             dropoff_address=payload.dropoff_address,
             required_delivery_at=payload.required_delivery_at,
-            pickup_x=pickup_x,
-            pickup_y=pickup_y,
-            dropoff_x=payload.dropoff_x,
-            dropoff_y=payload.dropoff_y,
+            pickup_lng=pickup_lng,
+            pickup_lat=pickup_lat,
+            dropoff_lng=payload.dropoff_lng,
+            dropoff_lat=payload.dropoff_lat,
             route_points=route,
             progress=0.0,
             status=OrderStatus.PENDING_ACCEPT,
@@ -161,12 +171,13 @@ class OrderService:
         return refreshed, dispatch_result
 
     def mark_picked_up(self, order_id: int) -> Order | None:
-        """执行跟踪：配送中订单标记已取餐。"""
+        """执行跟踪：取餐中订单标记已取餐（进入配送中）。"""
         order = self.get_order(order_id)
         if order is None:
             return None
         if order.status != OrderStatus.DELIVERING:
-            raise ValueError("只有配送中订单可以标记取餐")
+            raise ValueError("只有取餐中（已派单）订单可以标记取餐")
+        order.status = OrderStatus.PICKED_UP
         order.progress = max(float(order.progress or 0.0), 0.45)
         self._session.commit()
         return self.get_order(order_id)
@@ -181,8 +192,8 @@ class OrderService:
         order = self.get_order(order_id)
         if order is None:
             return None, None
-        if order.status != OrderStatus.DELIVERING:
-            raise ValueError("只有配送中订单可以完成送达")
+        if order.status not in {OrderStatus.DELIVERING, OrderStatus.PICKED_UP}:
+            raise ValueError("只有取餐中/配送中订单可以完成送达")
 
         rider_id = order.rider_id
         order.status = OrderStatus.DELIVERED
@@ -217,7 +228,7 @@ class OrderService:
             raise ValueError("已完成或已取消的订单不能再取消")
 
         rider_id = order.rider_id
-        was_delivering = order.status == OrderStatus.DELIVERING
+        was_delivering = order.status in {OrderStatus.DELIVERING, OrderStatus.PICKED_UP}
         order.status = OrderStatus.CANCELLED
         self._session.commit()
 
@@ -242,7 +253,9 @@ class OrderService:
             select(Order.id)
             .where(
                 Order.rider_id == rider_id,
-                Order.status == OrderStatus.DELIVERING,
+                Order.status.in_(
+                    [OrderStatus.DELIVERING, OrderStatus.PICKED_UP]
+                ),
             )
             .limit(1)
         )

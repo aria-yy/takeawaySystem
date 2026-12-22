@@ -13,7 +13,7 @@ from app.models import Base
 
 
 def _client() -> TestClient:
-    settings = AppSettings(database_url="sqlite://", database_echo=False)
+    settings = AppSettings(database_url="sqlite://", database_echo=False, amap_rest_key="")
     wrapper = TakeawayApplication(settings)
     engine = create_engine(
         "sqlite://",
@@ -37,8 +37,8 @@ def _order_fingerprint(order: dict) -> tuple:
         order["order_no"],
         order["items_summary"],
         order["dropoff_address"],
-        order["dropoff_x"],
-        order["dropoff_y"],
+        order["dropoff_lng"],
+        order["dropoff_lat"],
         order["required_delivery_at"],
         order["status"],
         order["progress"],
@@ -55,8 +55,8 @@ def test_simulation_api_map_seed_generate_place() -> None:
 
     mapped = client.get("/api/simulation/map")
     assert mapped.status_code == 200
-    assert mapped.json()["width"] == 1000.0
-    assert mapped.json()["height"] == 800.0
+    assert mapped.json()["min_lng"] < mapped.json()["max_lng"]
+    assert mapped.json()["min_lat"] < mapped.json()["max_lat"]
 
     seeded = client.post(
         "/api/simulation/seed",
@@ -74,7 +74,7 @@ def test_simulation_api_map_seed_generate_place() -> None:
     assert body["cleared"] is True
     assert len(body["merchants"]) == 6
     assert len(body["riders"]) == 5
-    assert body["merchants"][0]["name"] == "小满饭堂（滨江店）"
+    assert body["merchants"][0]["name"] == "华强北美食城"
 
     first = client.post(
         "/api/simulation/orders/generate",
@@ -101,13 +101,13 @@ def test_simulation_api_map_seed_generate_place() -> None:
     placed = client.post(
         "/api/simulation/place",
         json={
-            "merchants": [{"id": merchant_id, "grid_x": 120, "grid_y": 220}],
-            "riders": [{"id": rider_id, "grid_x": 300, "grid_y": 400, "status": "idle"}],
+            "merchants": [{"id": merchant_id, "lng": 114.0700, "lat": 22.5350}],
+            "riders": [{"id": rider_id, "lng": 114.0800, "lat": 22.5400, "status": "idle"}],
         },
     )
     assert placed.status_code == 200
-    assert placed.json()["merchants"][0]["grid_x"] == 120.0
-    assert placed.json()["riders"][0]["grid_y"] == 400.0
+    assert placed.json()["merchants"][0]["lng"] == 114.0700
+    assert placed.json()["riders"][0]["lat"] == 22.5400
 
     orders = client.get("/api/orders")
     assert orders.status_code == 200

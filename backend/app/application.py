@@ -38,7 +38,25 @@ class TakeawayApplication:
             from app.services.seed_service import SeedService
 
             with database.session_factory() as session:
-                SeedService(session).ensure_demo_data()
+                seed_service = SeedService(session)
+                seed_service.ensure_demo_data()
+                # 演示库放置多日后时限过期：按整天顺延，避免"全部已超时"
+                seed_service.ensure_fresh_due_times()
+                # 配置了高德 Web 服务 Key 时，为种子/存量订单补齐真实路网路线
+                # （幂等 + 缓存命中不耗配额；失败静默，不影响启动）
+                from app.services.dispatch_service import DispatchService
+                from app.services.route_service import AMapRouteService
+
+                try:
+                    service = DispatchService(
+                        session,
+                        auto_apply=False,
+                        route_service=AMapRouteService(),
+                    )
+                    if service.routes_enabled:
+                        service.refresh_real_routes()
+                except Exception:
+                    pass
             yield
 
         app = FastAPI(

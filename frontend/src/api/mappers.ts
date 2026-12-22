@@ -26,12 +26,13 @@ function asRoute(order: ApiOrder): Point[] {
     return order.route_points.map(([x, y]) => [x, y] as Point)
   }
   if (
-    order.pickup_x != null && order.pickup_y != null
-    && order.dropoff_x != null && order.dropoff_y != null
+    order.pickup_lng != null && order.pickup_lat != null
+    && order.dropoff_lng != null && order.dropoff_lat != null
   ) {
-    return [[order.pickup_x, order.pickup_y], [order.dropoff_x, order.dropoff_y]]
+    return [[order.pickup_lng, order.pickup_lat], [order.dropoff_lng, order.dropoff_lat]]
   }
-  return [[500, 400], [520, 420]]
+  // 缺省落在福田中心附近（GCJ-02）
+  return [[114.070, 22.535], [114.075, 22.539]]
 }
 
 /** API 订单 → 工作台 Order（含地图示意字段）。 */
@@ -49,7 +50,10 @@ export function mapApiOrder(order: ApiOrder): Order | null {
     prep: order.estimated_prep_minutes ?? undefined,
     rider: order.rider_name ?? undefined,
     eta: clock(order.eta_at),
-    km: order.distance_km ?? 0,
+    pickupEta: clock(order.pickup_eta_at),
+    // 优先展示高德真实路网路程（比折线 Haversine 估算更准）
+    km: order.real_distance_km ?? order.distance_km ?? 0,
+    realDuration: order.real_duration_minutes ?? null,
     route: asRoute(order),
     progress: order.progress ?? 0,
     merchantId: order.merchant_id ?? undefined,
@@ -69,7 +73,7 @@ export function mapApiRider(rider: ApiRider): Rider {
   return {
     id: rider.id,
     name: rider.name,
-    anchor: [rider.grid_x ?? 500, rider.grid_y ?? 400],
+    anchor: [rider.lng ?? 114.070, rider.lat ?? 22.535],
     status: rider.status,
   }
 }

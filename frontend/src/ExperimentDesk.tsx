@@ -9,7 +9,7 @@ import {
   type StrategyKey,
   type StrategyPreview,
 } from './strategyCompare'
-import { type Order, type Rider } from './scenario'
+import { isDeliveringStage, type Order, type Rider } from './scenario'
 
 const strategyMeta: Record<StrategyKey, { name: string; detail: string }> = {
   greedy: {
@@ -120,7 +120,7 @@ export function ExperimentDesk({
       <Heading level={1}>实验对照</Heading>
       <p className="lede">
         同一批待派订单可对比三种策略。超时单数、超时率和总配送时长在干跑预估或实际派单后回填，不预写提升比例。
-        当前 {orders.length} 笔：待派单 {pending}，配送中 {orders.filter(o => o.stage === '配送中').length}。
+        当前 {orders.length} 笔：待派单 {pending}，配送中 {orders.filter(o => isDeliveringStage(o.stage)).length}。
       </p>
       {!orders.length && <p className="lede">暂无订单可对照。请先下单并由商家接单，或确认 API 已启动。</p>}
       <HStack gap={3} wrap="wrap" align="center">

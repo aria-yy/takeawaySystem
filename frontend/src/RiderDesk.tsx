@@ -3,7 +3,7 @@ import { Heading } from '@astryxdesign/core/Heading'
 import { HStack } from '@astryxdesign/core/HStack'
 import { VStack } from '@astryxdesign/core/VStack'
 import { Button } from '@astryxdesign/core/Button'
-import { orderLabel, type Order, type Rider } from './scenario'
+import { isDeliveringStage, orderLabel, type Order, type Rider } from './scenario'
 
 export function RiderDesk({ orders, riders, onRoute }: {
   orders: Order[]
@@ -12,7 +12,7 @@ export function RiderDesk({ orders, riders, onRoute }: {
 }) {
   const [picked, setPicked] = useState(riders[0]?.name ?? '')
   const name = riders.some(rider => rider.name === picked) ? picked : (riders[0]?.name ?? '')
-  const mine = orders.filter(order => order.rider === name && order.stage === '配送中')
+  const mine = orders.filter(order => order.rider === name && isDeliveringStage(order.stage))
     .sort((a, b) => a.due.localeCompare(b.due) || a.id - b.id)
   const stops = mine.flatMap(order => [
     { id: `${order.id}-pick`, kind: '取', title: order.shop, order },
@@ -29,7 +29,7 @@ export function RiderDesk({ orders, riders, onRoute }: {
         <VStack className="queue-scroll">
           {!riders.length && <p className="lede">暂无骑手。</p>}
           {riders.map(rider => {
-            const count = orders.filter(order => order.rider === rider.name && order.stage === '配送中').length
+            const count = orders.filter(order => order.rider === rider.name && isDeliveringStage(order.stage)).length
             const idle = rider.status ? rider.status === 'idle' : count === 0
             return (
               <button className="queue-row shop-row" key={rider.name} aria-pressed={rider.name === name}

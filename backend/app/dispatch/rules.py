@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import math
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence
 
 from app.dispatch.base import DispatchPlanner
+from app.dispatch.geo import DistanceProvider, HaversineDistanceProvider
 from app.dispatch.types import Assignment, PlanMerchant, PlanOrder, PlanRider, RouteStop
 
 
@@ -18,8 +18,14 @@ class RulesPlanner(DispatchPlanner):
     3. **load_balance** — least in-hand load, then nearest pickup
     """
 
-    def __init__(self, *, urgent_within_minutes: int = 20) -> None:
+    def __init__(
+        self,
+        *,
+        urgent_within_minutes: int = 20,
+        distance: DistanceProvider | None = None,
+    ) -> None:
         self._urgent_within_minutes = urgent_within_minutes
+        self._distance_provider = distance or HaversineDistanceProvider()
 
     def plan(
         self,
@@ -66,14 +72,14 @@ class RulesPlanner(DispatchPlanner):
                 RouteStop(
                     order_id=order.id,
                     kind="pickup",
-                    x=order.pickup[0],
-                    y=order.pickup[1],
+                    lng=order.pickup[0],
+                    lat=order.pickup[1],
                 ),
                 RouteStop(
                     order_id=order.id,
                     kind="dropoff",
-                    x=order.dropoff[0],
-                    y=order.dropoff[1],
+                    lng=order.dropoff[0],
+                    lat=order.dropoff[1],
                 ),
             )
             assignments.append(
@@ -138,12 +144,8 @@ class RulesPlanner(DispatchPlanner):
         )
         return pick, "load_balance", reason
 
-    @staticmethod
-    def _distance(rider: PlanRider, order: PlanOrder) -> float:
-        return math.hypot(
-            rider.position[0] - order.pickup[0],
-            rider.position[1] - order.pickup[1],
-        )
+    def _distance(self, rider: PlanRider, order: PlanOrder) -> float:
+        return self._distance_provider.distance_m(rider.position, order.pickup)
 
     @classmethod
     def _is_urgent(cls, order: PlanOrder, urgent_cutoff: datetime) -> bool:

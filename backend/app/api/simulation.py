@@ -13,7 +13,7 @@ from app.schemas.rider import RiderRead
 from app.schemas.simulation import (
     GenerateOrdersRequest,
     GenerateOrdersResponse,
-    GridMapRead,
+    GeoFrameRead,
     PlaceEntitiesRequest,
     PlaceEntitiesResponse,
     SeedScenarioRequest,
@@ -38,8 +38,8 @@ class SimulationRouter:
     def _register_routes(self) -> None:
         session_dep = self._session()
 
-        @self.router.get("/map", response_model=GridMapRead)
-        def get_map(session: Session = Depends(session_dep)) -> GridMapRead:
+        @self.router.get("/map", response_model=GeoFrameRead)
+        def get_map(session: Session = Depends(session_dep)) -> GeoFrameRead:
             return self.get_map(session)
 
         @self.router.get("/status", response_model=SimulationStatusRead)
@@ -84,7 +84,7 @@ class SimulationRouter:
         snap = SimulationService(session).status(seed=effective)
         return SimulationStatusRead(
             seed=snap.seed,
-            map=GridMapRead(**snap.map),
+            map=GeoFrameRead(**snap.map),
             merchant_count=snap.merchant_count,
             rider_count=snap.rider_count,
             order_count=snap.order_count,
@@ -93,9 +93,9 @@ class SimulationRouter:
             delivering=snap.delivering,
         )
 
-    def get_map(self, session: Session) -> GridMapRead:
+    def get_map(self, session: Session) -> GeoFrameRead:
         data = SimulationService(session).get_map()
-        return GridMapRead(**data)
+        return GeoFrameRead(**data)
 
     def get_status(self, session: Session) -> SimulationStatusRead:
         return self._status_payload(session)

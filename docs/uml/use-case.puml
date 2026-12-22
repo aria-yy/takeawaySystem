@@ -1,0 +1,52 @@
+' 用例图（UML 2.x）—— 外卖骑手智能调度系统
+' 渲染方式：VSCode PlantUML 插件，或粘贴到 https://www.plantuml.com/plantuml
+@startuml
+left to right direction
+skinparam packageStyle rectangle
+
+actor "顾客" as Customer
+actor "商家" as Merchant
+actor "骑手" as Rider
+actor "调度员/管理员" as Admin
+
+rectangle "外卖骑手智能调度系统" {
+  usecase "提交订单" as UC_Place
+  usecase "取消订单" as UC_Cancel
+  usecase "商家接单" as UC_Accept
+  usecase "管理骑手状态\n（上线/下线/位置上报）" as UC_RiderStatus
+  usecase "骑手取货" as UC_Pickup
+  usecase "骑手送达" as UC_Deliver
+  usecase "查看调度地图\n（5s 短轮询）" as UC_Map
+  usecase "手动触发调度" as UC_ManualDispatch
+  usecase "切换调度策略\n（rules / greedy / ga）" as UC_Mode
+  usecase "运行策略对比实验" as UC_Experiment
+  usecase "查看运行指标" as UC_Metrics
+  usecase "生成可复现仿真数据" as UC_Simulate
+
+  usecase "感知：读取待派池/骑手/商家快照" as UC_Sense
+  usecase "决策：调度智能体规划\n（规则≥3分支 / 贪心 / 遗传PDPTW）" as UC_Decide
+  usecase "执行：写回派单结果" as UC_Act
+  usecase "自动重规划" as UC_Replan
+}
+
+Customer --> UC_Place
+Customer --> UC_Cancel
+Merchant --> UC_Accept
+Rider --> UC_RiderStatus
+Rider --> UC_Pickup
+Rider --> UC_Deliver
+Admin --> UC_Map
+Admin --> UC_ManualDispatch
+Admin --> UC_Mode
+Admin --> UC_Experiment
+Admin --> UC_Metrics
+Admin --> UC_Simulate
+
+UC_Decide ..> UC_Sense : <<include>>
+UC_Decide ..> UC_Act : <<include>>
+UC_ManualDispatch ..> UC_Decide : <<include>>
+UC_Accept ..> UC_Replan : <<extend>>
+UC_RiderStatus ..> UC_Replan : <<extend>>
+UC_Deliver ..> UC_Replan : <<extend>>
+UC_Replan ..> UC_Decide : <<include>>
+@enduml

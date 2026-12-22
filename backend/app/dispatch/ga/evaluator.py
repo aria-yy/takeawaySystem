@@ -1,14 +1,18 @@
-"""染色体适应度：超时单数 × 大权重 + 总配送时长（PDPTW 仿真）。"""
+"""染色体适应度：超时单数 × 大权重 + 总配送时长（PDPTW 仿真）。
+
+距离一律通过 ``DistanceProvider``（默认 Haversine × 道路系数，米），
+速度为真实电驴速度（米/分钟），见 ``GeneticConfig.speed_m_per_minute``。
+"""
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Sequence
 
 from app.dispatch.ga.chromosome import Chromosome, build_stop_sequence, orders_for_rider
 from app.dispatch.ga.config import GeneticConfig
+from app.dispatch.geo import DistanceProvider, HaversineDistanceProvider
 from app.dispatch.types import (
     Assignment,
     PlanOrder,
@@ -39,11 +43,25 @@ class EvaluatedPlan:
     assignments: list[Assignment]
 
 
+# 与 local_search 共享的停靠序列类型
+StopSeq = list[tuple[int, str]]
+
+
 class RouteEvaluator:
     """把染色体解码为各骑手路径并计算多目标标量。"""
 
-    def __init__(self, config: GeneticConfig) -> None:
+    def __init__(
+        self,
+        config: GeneticConfig,
+        *,
+        distance: DistanceProvider | None = None,
+    ) -> None:
         self._config = config
+        self._distance = distance or HaversineDistanceProvider()
+
+    @property
+    def distance_provider(self) -> DistanceProvider:
+        return self._distance
 
     def evaluate(
         self,
@@ -96,6 +114,23 @@ class RouteEvaluator:
         assignments.sort(key=lambda item: (item.rider_id, item.sequence, item.order_id))
         return EvaluatedPlan(fitness=fitness, assignments=assignments)
 
+    def decode_routes(
+        self,
+        chromosome: Chromosome,
+        orders: Sequence[PlanOrder],
+        riders: Sequence[PlanRider],
+    ) -> dict[int, StopSeq]:
+        """解码：骑手下标 → 停靠序列（供局部搜索精修）。"""
+        routes: dict[int, StopSeq] = {}
+        for rider_idx, rider in enumerate(riders):
+            order_indices = orders_for_rider(chromosome, rider_idx)
+            if not order_indices:
+                continue
+            routes[rider_idx] = self._priority_insertion_stops(
+                order_indices, orders, rider.position
+            )
+        return routes
+
     def _simulate_rider(
         self,
         *,
@@ -118,7 +153,7 @@ class RouteEvaluator:
         order_indices: Sequence[int],
         orders: Sequence[PlanOrder],
         start: tuple[float, float],
-    ) -> list[tuple[int, str]]:
+    ) -> StopSeq:
         """
         按 priority 已排好的 order_indices 逐单插入：
         在保持同单 P 先于 D 的前提下，选使路径增量最小的插入位置。
@@ -126,7 +161,7 @@ class RouteEvaluator:
         """
         if not order_indices:
             return []
-        route: list[tuple[int, str]] = []
+        route: StopSeq = []
         for order_idx in order_indices:
             route = self._best_insert_pd(route, order_idx, orders, start)
         if not route:
@@ -135,14 +170,14 @@ class RouteEvaluator:
 
     def _best_insert_pd(
         self,
-        route: list[tuple[int, str]],
+        route: StopSeq,
         order_idx: int,
         orders: Sequence[PlanOrder],
         start: tuple[float, float],
-    ) -> list[tuple[int, str]]:
+    ) -> StopSeq:
         """把一单的 pickup/dropoff 插入现有路线，枚举合法位置取最短。"""
         n = len(route)
-        best: list[tuple[int, str]] | None = None
+        best: StopSeq | None = None
         best_len: float | None = None
         for pick_pos in range(n + 1):
             for drop_pos in range(pick_pos + 1, n + 2):
@@ -155,18 +190,18 @@ class RouteEvaluator:
                     best = candidate
         return best if best is not None else build_stop_sequence([order_idx])
 
-    @staticmethod
     def _path_length(
+        self,
         stops: Sequence[tuple[int, str]],
         orders: Sequence[PlanOrder],
         start: tuple[float, float],
     ) -> float:
-        x, y = start
+        lng, lat = start
         total = 0.0
         for order_idx, kind in stops:
             target = orders[order_idx].pickup if kind == "pickup" else orders[order_idx].dropoff
-            total += math.hypot(x - target[0], y - target[1])
-            x, y = target
+            total += self._distance.distance_m((lng, lat), target)
+            lng, lat = target
         return total
 
     def _replay_stops(
@@ -177,9 +212,9 @@ class RouteEvaluator:
         orders: Sequence[PlanOrder],
         now: datetime,
     ) -> EvaluatedPlan:
-        speed = self._config.speed_units_per_minute
+        speed = self._config.speed_m_per_minute
         t = _as_utc(now, now)
-        x, y = rider.position
+        lng, lat = rider.position
         overtime = 0
         # 该骑手完成最后一单相对 now 的分钟数，作为「配送时长」贡献
         finish = t
@@ -192,7 +227,7 @@ class RouteEvaluator:
         for order_idx, kind in stops:
             order = orders[order_idx]
             target = order.pickup if kind == "pickup" else order.dropoff
-            dist = math.hypot(x - target[0], y - target[1])
+            dist = self._distance.distance_m((lng, lat), target)
             travel_min = dist / speed
             t = t + timedelta(minutes=travel_min)
             if kind == "pickup":
@@ -214,13 +249,13 @@ class RouteEvaluator:
             stop = RouteStop(
                 order_id=order.id,
                 kind="pickup" if kind == "pickup" else "dropoff",
-                x=float(target[0]),
-                y=float(target[1]),
+                lng=float(target[0]),
+                lat=float(target[1]),
                 eta=t,
                 late=per_order_late.get(order_idx, False) if kind == "dropoff" else False,
             )
             per_order_stops[order_idx].append(stop)
-            x, y = target
+            lng, lat = target
             finish = t
 
         total_minutes = max(0.0, (finish - _as_utc(now, now)).total_seconds() / 60.0)

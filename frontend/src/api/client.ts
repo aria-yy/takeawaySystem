@@ -7,23 +7,20 @@ import type {
   DispatchCompareResult,
   DispatchRunResult,
   DispatchStrategy,
-  SimulationGridMap,
+  SimulationGeoFrame,
   SimulationMapState,
   SimulationStatus,
 } from './types'
 
 function normalizeSimulationState(
-  payload: SimulationStatus | SimulationGridMap | SimulationMapState | null | undefined,
+  payload: SimulationStatus | SimulationGeoFrame | SimulationMapState | null | undefined,
 ): SimulationMapState | null {
   if (!payload || typeof payload !== 'object') return null
-  // status：{ seed, map: { width, height, ... }, counts... }
+  // status：{ seed, map: { min_lng, ... }, counts... }
   if ('map' in payload && payload.map && typeof payload.map === 'object') {
     const status = payload as SimulationStatus
     return {
-      width: status.map.width,
-      height: status.map.height,
-      margin: status.map.margin,
-      px_per_km_step: status.map.px_per_km_step,
+      map: status.map,
       seed: status.seed ?? null,
       merchant_count: status.merchant_count,
       rider_count: status.rider_count,
@@ -33,9 +30,8 @@ function normalizeSimulationState(
       delivering: status.delivering,
     }
   }
-  // map 或已扁平化：需要 width/height
-  if ('width' in payload && 'height' in payload
-    && typeof payload.width === 'number' && typeof payload.height === 'number') {
+  // 已是 bbox 或扁平化状态
+  if ('min_lng' in payload || 'seed' in payload) {
     return payload as SimulationMapState
   }
   return null
@@ -133,7 +129,7 @@ export class TakeawayApiClient {
       if (!(error instanceof ApiError && error.status === 404)) throw error
     }
     try {
-      const map = await this.request<SimulationGridMap>('/simulation/map')
+      const map = await this.request<SimulationGeoFrame>('/simulation/map')
       return normalizeSimulationState(map)
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) return null

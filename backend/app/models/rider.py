@@ -29,7 +29,7 @@ class Rider(Base):
         nullable=False,
         default=RiderStatus.IDLE,
     )
-    grid_x: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    grid_y: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
     orders: Mapped[list[Order]] = relationship(back_populates="rider")

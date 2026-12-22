@@ -33,21 +33,21 @@ def test_seed_scenario_reproducible_and_clears() -> None:
     assert len(first.merchants) == 6
     assert len(first.riders) == 5
     assert len(first.orders) == 4
-    assert first.merchants[0].name == "小满饭堂（滨江店）"
+    assert first.merchants[0].name == "华强北美食城"
     assert first.riders[0].name == "赵宁"
 
     second = service.seed_scenario(seed=7, merchant_count=6, rider_count=5, order_count=4)
     assert [m.name for m in first.merchants] == [m.name for m in second.merchants]
-    assert [(m.grid_x, m.grid_y) for m in first.merchants] == [
-        (m.grid_x, m.grid_y) for m in second.merchants
+    assert [(m.lng, m.lat) for m in first.merchants] == [
+        (m.lng, m.lat) for m in second.merchants
     ]
     assert [o.order_no for o in first.orders] == [o.order_no for o in second.orders]
     assert [o.items_summary for o in first.orders] == [o.items_summary for o in second.orders]
     assert [o.dropoff_address for o in first.orders] == [
         o.dropoff_address for o in second.orders
     ]
-    assert [(o.dropoff_x, o.dropoff_y) for o in first.orders] == [
-        (o.dropoff_x, o.dropoff_y) for o in second.orders
+    assert [(o.dropoff_lng, o.dropoff_lat) for o in first.orders] == [
+        (o.dropoff_lng, o.dropoff_lat) for o in second.orders
     ]
     assert [o.required_delivery_at for o in first.orders] == [
         o.required_delivery_at for o in second.orders
@@ -58,7 +58,8 @@ def test_seed_scenario_reproducible_and_clears() -> None:
     assert snap.merchant_count == 6
     assert snap.rider_count == 5
     assert snap.order_count == 4
-    assert snap.map["width"] == 1000.0
+    assert snap.map["min_lng"] < snap.map["max_lng"]
+    assert snap.map["min_lat"] < snap.map["max_lat"]
 
 
 def test_generate_orders_and_place() -> None:
@@ -74,11 +75,11 @@ def test_generate_orders_and_place() -> None:
     riders = list(session.scalars(select(Rider)).all())
     placed = service.place_entities(
         seed=11,
-        merchants=[{"id": merchants[0].id, "grid_x": 120, "grid_y": 220}],
-        riders=[{"id": riders[0].id, "grid_x": 300, "grid_y": 400, "status": "idle"}],
+        merchants=[{"id": merchants[0].id, "lng": 114.0700, "lat": 22.5350}],
+        riders=[{"id": riders[0].id, "lng": 114.0800, "lat": 22.5400, "status": "idle"}],
     )
-    assert placed.merchants[0].grid_x == 120
-    assert placed.riders[0].grid_y == 400
+    assert placed.merchants[0].lng == 114.0700
+    assert placed.riders[0].lat == 22.5400
     assert placed.riders[0].status == RiderStatus.IDLE
 
     # 随机落点：仅给数量语义的占位对象（无坐标，靠 seed）
