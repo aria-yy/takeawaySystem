@@ -39,7 +39,7 @@ class TakeawayApplication:
             from app.services.seed_service import SeedService
 
             with database.session_factory() as session:
-                SeedService(session).ensure_demo_data()
+                SeedService(session).ensure_startup_data()
             yield
 
         app = FastAPI(

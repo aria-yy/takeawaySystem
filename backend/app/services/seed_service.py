@@ -1,4 +1,7 @@
-"""演示种子数据：与前端江湾区样例对齐，空库时写入一次。"""
+"""演示种子数据：与前端江湾区样例对齐，空库时写入一次。
+
+启动时还会补写 SAMP50- 调度对比样本；已有该前缀订单时保持幂等。
+"""
 
 from __future__ import annotations
 
@@ -11,19 +14,49 @@ from app.models.enums import OrderStatus, RiderStatus
 from app.models.merchant import Merchant
 from app.models.order import Order
 from app.models.rider import Rider
+from app.services.sample_dispatch_catalog import (
+    SampleDispatchCatalog,
+    SampleMerchantSpec,
+    SampleOrderSpec,
+    SampleRiderSpec,
+)
 
 
 class SeedService:
     """把调度工作台样例落到 Postgres，便于 Compose 联调。"""
 
-    def __init__(self, session: Session) -> None:
+    def __init__(
+        self,
+        session: Session,
+        catalog: SampleDispatchCatalog | None = None,
+    ) -> None:
         self._session = session
+        self._catalog = catalog or SampleDispatchCatalog()
+
+    def ensure_startup_data(self) -> None:
+        """Compose / API 启动入口：空库写入江湾演示，再幂等补齐样本。"""
+        self.ensure_demo_data()
+        self.ensure_sample_orders()
 
     def ensure_demo_data(self) -> None:
         merchant_count = self._session.scalar(select(func.count()).select_from(Merchant)) or 0
         if merchant_count > 0:
             return
         self._write_demo_data()
+
+    def ensure_sample_orders(self) -> None:
+        """缺样本时写入 SAMP50- 订单；已有任一样本则跳过，不清空用户订单。"""
+        if self._sample_order_count() > 0:
+            return
+        merchants = self._ensure_sample_merchants()
+        riders = self._ensure_sample_riders()
+        self._write_sample_orders(merchants, riders)
+        self._session.flush()
+        self._refresh_rider_status()
+        self._session.commit()
+
+    def sample_order_count(self) -> int:
+        return self._sample_order_count()
 
     def reset_demo_data(self) -> dict[str, int]:
         """显式演示动作：清空当前库中的订单/骑手/商家，再写入江湾种子。
@@ -236,3 +269,163 @@ class SeedService:
             )
 
         self._session.commit()
+
+    def _sample_order_count(self) -> int:
+        prefix = self._catalog.order_prefix
+        return int(
+            self._session.scalar(
+                select(func.count())
+                .select_from(Order)
+                .where(Order.order_no.startswith(prefix))
+            )
+            or 0
+        )
+
+    def _ensure_sample_merchants(self) -> dict[str, Merchant]:
+        existing = {
+            merchant.name: merchant
+            for merchant in self._session.scalars(select(Merchant).order_by(Merchant.id))
+        }
+        table_was_empty = not existing
+        by_key: dict[str, Merchant] = {}
+        for spec in self._catalog.merchants:
+            merchant = self._resolve_merchant(spec, existing, table_was_empty)
+            by_key[spec.key] = merchant
+        self._session.flush()
+        return by_key
+
+    def _resolve_merchant(
+        self,
+        spec: SampleMerchantSpec,
+        existing: dict[str, Merchant],
+        table_was_empty: bool,
+    ) -> Merchant:
+        merchant = existing.get(spec.name)
+        if merchant is not None:
+            return merchant
+        fallback_name = f"{self._catalog.entity_prefix} {spec.name}"
+        merchant = existing.get(fallback_name)
+        if merchant is not None:
+            return merchant
+        insert_name = spec.name if table_was_empty else fallback_name
+        merchant = Merchant(
+            name=insert_name,
+            address=spec.address,
+            grid_x=spec.grid_x,
+            grid_y=spec.grid_y,
+            typical_prep_minutes=spec.typical_prep_minutes,
+        )
+        self._session.add(merchant)
+        existing[insert_name] = merchant
+        return merchant
+
+    def _ensure_sample_riders(self) -> dict[str, Rider]:
+        existing = {
+            rider.name: rider
+            for rider in self._session.scalars(select(Rider).order_by(Rider.id))
+        }
+        table_was_empty = not existing
+        by_key: dict[str, Rider] = {}
+        for spec in self._catalog.riders:
+            rider = self._resolve_rider(spec, existing, table_was_empty)
+            by_key[spec.key] = rider
+        self._session.flush()
+        return by_key
+
+    def _resolve_rider(
+        self,
+        spec: SampleRiderSpec,
+        existing: dict[str, Rider],
+        table_was_empty: bool,
+    ) -> Rider:
+        rider = existing.get(spec.name)
+        if rider is not None:
+            return rider
+        fallback_name = f"{self._catalog.entity_prefix} {spec.name}"
+        rider = existing.get(fallback_name)
+        if rider is not None:
+            return rider
+        insert_name = spec.name if table_was_empty else fallback_name
+        rider = Rider(
+            name=insert_name,
+            status=RiderStatus.IDLE,
+            grid_x=spec.grid_x,
+            grid_y=spec.grid_y,
+        )
+        self._session.add(rider)
+        existing[insert_name] = rider
+        return rider
+
+    def _write_sample_orders(
+        self,
+        merchants: dict[str, Merchant],
+        riders: dict[str, Rider],
+    ) -> None:
+        now = datetime.now(timezone.utc)
+        for spec in self._catalog.orders():
+            self._session.add(self._build_sample_order(spec, merchants, riders, now))
+
+    def _build_sample_order(
+        self,
+        spec: SampleOrderSpec,
+        merchants: dict[str, Merchant],
+        riders: dict[str, Rider],
+        now: datetime,
+    ) -> Order:
+        merchant = merchants[spec.shop]
+        pickup = (
+            float(merchant.grid_x if merchant.grid_x is not None else 500.0),
+            float(merchant.grid_y if merchant.grid_y is not None else 400.0),
+        )
+        drop = self._catalog.drops[spec.drop]
+        rider = riders.get(spec.rider) if spec.rider else None
+        due = (
+            None
+            if spec.due_min is None
+            else now + timedelta(minutes=int(spec.due_min))
+        )
+        eta = (
+            None
+            if spec.eta_min is None
+            else now + timedelta(minutes=int(spec.eta_min))
+        )
+        created = now - timedelta(minutes=int(spec.created_min_ago))
+        summary = f"{spec.item}｜{spec.tags}｜{self._catalog.order_prefix.rstrip('-')}"
+        return Order(
+            order_no=spec.order_no,
+            status=spec.status,
+            merchant_id=merchant.id,
+            rider_id=None if rider is None else rider.id,
+            items_summary=summary,
+            pickup_address=merchant.name,
+            dropoff_address=spec.drop,
+            required_delivery_at=due,
+            estimated_prep_minutes=spec.prep,
+            pickup_x=pickup[0],
+            pickup_y=pickup[1],
+            dropoff_x=drop[0],
+            dropoff_y=drop[1],
+            route_points=self._catalog.route_points(pickup, drop, spec.via),
+            progress=float(spec.progress),
+            eta_at=eta,
+            created_at=created,
+        )
+
+    def _refresh_rider_status(self) -> None:
+        riders = list(self._session.scalars(select(Rider)))
+        delivering_ids = set(
+            self._session.scalars(
+                select(Order.rider_id).where(
+                    Order.status == OrderStatus.DELIVERING,
+                    Order.rider_id.is_not(None),
+                )
+            )
+        )
+        for rider in riders:
+            if rider.status == RiderStatus.OFFLINE:
+                continue
+            rider.status = (
+                RiderStatus.DELIVERING
+                if rider.id in delivering_ids
+                else RiderStatus.IDLE
+            )

@@ -24,7 +24,7 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 - 健康检查：`GET http://localhost:8000/health`
 - OpenAPI：`http://localhost:8000/docs`
 - REST 前缀：`/api`（订单 / 骑手 / 商家 / 调度 / 仿真）
-- 空库启动时写入演示种子
+- 空库启动时写入演示种子，并幂等补齐 56 条 `SAMP50-` 调度对比样本；重启不会重复插入
 
 ## 调度接口（Stream A）
 
@@ -57,7 +57,7 @@ REST：
 | `GET` | `/api/dispatch/status` | 待派数量与最近一次实际执行的策略 |
 | `POST` | `/api/dispatch/run` | 规划并可自动派单（`mode` 或兼容 `strategy`） |
 | `POST` | `/api/dispatch/replan` | 手动触发重规划 |
-| `POST` | `/api/demo/reset` | 演示重置：必须 `confirm=true`，覆盖当前库并恢复江湾种子 |
+| `POST` | `/api/demo/reset` | 演示重置：必须 `confirm=true`，覆盖当前库并恢复江湾种子（样本会随清空去掉，下次 API 启动再补） |
 
 重规划钩子：商家接单进入待派池、骑手状态/位置变更、订单送达导致骑手空闲时，在 `AUTO_DISPATCH=true` 下自动调用。
 
