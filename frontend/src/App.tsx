@@ -324,6 +324,25 @@ export default function App() {
     }
   }
 
+  async function handlePickup(id: number) {
+    if (mode === 'sim') {
+      setBook(book.map(order =>
+        order.id === id && order.stage === '取餐中' ? { ...order, stage: '配送中' } : order))
+      return
+    }
+    setBusy(true)
+    try {
+      await apiClient.pickupOrder(id)
+      if (modeRef.current !== 'api') return
+      await refreshApi(true)
+    } catch (error) {
+      if (modeRef.current !== 'api') return
+      setLoadError(error instanceof ApiError ? error.detail : '取餐状态更新失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function rememberRun(
     strategy: StrategyKey,
     orders: Order[],
@@ -499,7 +518,8 @@ export default function App() {
         />}
         {view === '商家' && <MerchantDesk key={merchantShop} orders={book} shops={shopPlaces}
           initialShop={merchantShop} busy={busy}
-          onAccept={(id, prep) => { void handleAccept(id, prep) }} />}
+          onAccept={(id, prep) => { void handleAccept(id, prep) }}
+          onPickup={(id) => { void handlePickup(id) }} />}
         {view === '骑手' && <RiderDesk orders={book} riders={fleetRiders} onRoute={showRoute} />}
         {view === '实验' && <ExperimentDesk
           orders={book}

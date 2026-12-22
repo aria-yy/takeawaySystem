@@ -8,7 +8,7 @@ from app.dispatch.rules import RulesPlanner
 from app.dispatch.types import PlanOrder, PlanRider
 
 
-def test_rules_branches_urgent_batch_and_load_balance() -> None:
+def test_rules_branches_urgent_batch_and_nearest() -> None:
     planner = RulesPlanner(urgent_within_minutes=20)
     now = datetime.now(timezone.utc)
     riders = [
@@ -59,8 +59,32 @@ def test_rules_branches_urgent_batch_and_load_balance() -> None:
     assert by_order[10].rider_id == 3
     assert by_order[11].branch == "batch_merchant"
     assert by_order[11].rider_id == 2
-    assert by_order[12].branch == "load_balance"
-    assert by_order[12].rider_id == 3
+    # Branch 3：就近优先——R1 距取餐点最近（负载 2 < 上限 3）即被选中
+    assert by_order[12].branch == "nearest"
+    assert by_order[12].rider_id == 1
+
+
+def test_rules_nearest_load_cap_defers_to_next_nearest() -> None:
+    """最近骑手负载达到上限时，顺延给次近骑手（负载上限语义）。"""
+    planner = RulesPlanner(urgent_within_minutes=60, max_load_per_rider=2)
+    now = datetime.now(timezone.utc)
+    riders = [
+        PlanRider(id=1, name="R1", position=(0.0, 0.0), active_load=2),  # 已满
+        PlanRider(id=2, name="R2", position=(60.0, 60.0), active_load=1),
+    ]
+    order = PlanOrder(
+        id=20,
+        order_no="N",
+        pickup=(5.0, 5.0),
+        dropoff=(15.0, 15.0),
+        due_at=now + timedelta(minutes=90),
+        merchant_id=9,
+    )
+    assignments = planner.plan([order], riders, merchants=None, mode="rules", now=now)
+    assert len(assignments) == 1
+    assert assignments[0].branch == "nearest"
+    assert assignments[0].rider_id == 2  # 最近者负载满 → 顺延次近
+    assert "顺延" in assignments[0].reason
 
 
 def test_rules_sort_tolerates_naive_and_aware_due_at() -> None:

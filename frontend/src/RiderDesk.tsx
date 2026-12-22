@@ -30,15 +30,19 @@ export function RiderDesk({ orders, riders, onRoute }: {
           {!riders.length && <p className="lede">暂无骑手。</p>}
           {riders.map(rider => {
             const count = orders.filter(order => order.rider === rider.name && isDeliveringStage(order.stage)).length
-            const idle = rider.status ? rider.status === 'idle' : count === 0
+            // 徽标按实际在手单派生：后端状态可能滞后（清单/取消后未回收）
+            const offline = rider.status === 'offline'
+            const idle = offline || count === 0
             return (
               <button className="queue-row shop-row" key={rider.name} aria-pressed={rider.name === name}
                 onClick={() => setPicked(rider.name)}>
                 <HStack align="center" gap={2}>
                   <strong>{rider.name}</strong>
-                  <small className={idle ? 'stage incoming' : 'stage en-route'}>{idle ? '空闲' : '配送中'}</small>
+                  <small className={idle ? 'stage incoming' : 'stage en-route'}>
+                    {offline ? '离线' : idle ? '空闲' : '配送中'}
+                  </small>
                 </HStack>
-                <small>{count ? `${count} 笔在手` : '可以接单'}</small>
+                <small>{count ? `${count} 笔在手` : offline ? '已下线' : '可以接单'}</small>
               </button>
             )
           })}

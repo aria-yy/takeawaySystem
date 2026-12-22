@@ -56,7 +56,7 @@ python -m scripts.seed_simulation --seed 42 --orders 12   # backend/ 下，可�
 - 距离只经 `app/dispatch/geo.py` 的 `DistanceProvider`（默认 `HaversineDistanceProvider`，米）；任何策略不要手写 `math.hypot` 算经纬度。
 - **路线双层设计**：决策层（GA/rules/greedy 适应度）用自包含 Haversine；展示层由 `app/services/route_service.py` 的 `AMapRouteService` 在派单写回（`apply_assignments`）时调高德路径规划生成真实路网路线写入 `order.route_points`，真实路程/耗时落 `real_distance_km`/`real_duration_minutes`，汇总随 `agent_stats.real_routes` 透出（TTL 缓存 30 分钟；接口链电动车优先→骑行兜底；无 Key/失败自动降级直线；`POST /api/dispatch/refresh-routes` 幂等补齐存量）。后端需「Web服务」类型 Key（`AMAP_REST_KEY`），与前端 JS Key 不同、不能混用。
 - **实时路况感知**：每次规划前拉高德交通态势（v3 rectangle 对角线有限长 → 福田 3×2 瓦片分片查询，evaluation 为百分比字符串），折算路况系数（缓行×0.4、严重拥堵×1.4）并注入：GA 速度模型除以系数（决策保守化）、真实耗时与 ETA 乘以系数（超时率随路况波动）、`agent_stats.real_routes.traffic_factor` 透出。系数查询 90s 缓存，失败回退 1.0。
-- `rules.py` 规则保底（urgent / batch_merchant / load_balance ≥3 分支）；`greedy.py` 贪心基线；`app/dispatch/ga/` Memetic 遗传求解器（`GeneticPDPTWSolver` + `RouteLocalSearch` 2-opt 精修），超参在 `ga/config.py` 的 `GeneticConfig`（overtime_weight=10000 远大于时长权重；速度 350 m/min；time_budget_ms=2000 限延迟）。`solve_detailed()` 返回收敛统计 `GAPlanResult`，经 `DispatchPlanResponse.agent_stats` 暴露给前端。
+- `rules.py` 规则保底（urgent / batch_merchant / nearest 就近+负载上限 ≥3 分支）；`greedy.py` 贪心基线；`app/dispatch/ga/` Memetic 遗传求解器（`GeneticPDPTWSolver` + `RouteLocalSearch` 2-opt 精修），超参在 `ga/config.py` 的 `GeneticConfig`（overtime_weight=10000 远大于时长权重；速度 350 m/min；time_budget_ms=2000 限延迟）。`solve_detailed()` 返回收敛统计 `GAPlanResult`，经 `DispatchPlanResponse.agent_stats` 暴露给前端。
 - 自动重规划钩子：`AUTO_DISPATCH=true` 时，商家接单进入待派池、骑手状态/位置变更、订单送达使骑手空闲，均自动触发重规划；GA 模式下用上次派单结果热启动（`DispatchService._warm_cache`）。
 
 ### 坐标系约定（跨端一致，改动前必读）

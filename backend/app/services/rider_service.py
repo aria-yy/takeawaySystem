@@ -112,6 +112,25 @@ class RiderService:
         rows = self._session.execute(stmt).all()
         return {int(rider_id): int(count) for rider_id, count in rows if rider_id}
 
+    def reconcile_statuses(self) -> int:
+        """骑手状态对账：无任何在手单却仍标为配送中的骑手回置为空闲。
+
+        场景：仿真 clear_orders 清单、订单取消等操作后，骑手状态没有
+        跟着回收（0 单在手却显示"配送中"）。返回修正的骑手数。
+        """
+        riders = list(self._session.scalars(select(Rider)).all())
+        if not riders:
+            return 0
+        counts = self.active_order_counts([rider.id for rider in riders])
+        changed = 0
+        for rider in riders:
+            if rider.status == RiderStatus.DELIVERING and counts.get(rider.id, 0) == 0:
+                rider.status = RiderStatus.IDLE
+                changed += 1
+        if changed:
+            self._session.commit()
+        return changed
+
     def to_read(self, rider: Rider, active_order_count: int | None = None) -> RiderRead:
         if active_order_count is None:
             counts = self.active_order_counts([rider.id])

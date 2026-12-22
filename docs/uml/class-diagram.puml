@@ -41,7 +41,7 @@ package "dispatch（智能体）" {
   class RulesPlanner {
     - _pick_urgent()
     - _pick_batch_merchant()
-    - _pick_load_balance()
+    - _pick_nearest_with_load_cap()
   }
   class GreedyPlanner
   class GeneticPDPTWSolver {

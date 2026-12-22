@@ -156,7 +156,7 @@ def test_pending_pool_and_rules_dispatch(client: TestClient) -> None:
     assert body["assignments"][0]["branch"] in {
         "urgent",
         "batch_merchant",
-        "load_balance",
+        "nearest",
     }
 
     ran = client.post("/api/dispatch/run", json={"mode": "rules", "apply": True})

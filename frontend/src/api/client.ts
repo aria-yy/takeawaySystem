@@ -84,6 +84,11 @@ export class TakeawayApiClient {
     })
   }
 
+  /** 骑手已到店取餐（美团链路：出餐 → 取餐 → 配送中） */
+  async pickupOrder(orderId: number): Promise<ApiOrder> {
+    return this.request<ApiOrder>(`/orders/${orderId}/pickup`, { method: 'POST' })
+  }
+
   async listMerchants(): Promise<ApiMerchant[]> {
     return this.request<ApiMerchant[]>('/merchants')
   }

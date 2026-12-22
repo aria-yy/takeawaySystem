@@ -15,16 +15,19 @@ class RulesPlanner(DispatchPlanner):
 
     1. **urgent** — due soon → nearest rider (timeout-first)
     2. **batch_merchant** — prefer a rider already serving the same merchant
-    3. **load_balance** — least in-hand load, then nearest pickup
+    3. **nearest** — nearest rider to the pickup, with a load cap
+       (超出负载上限的骑手让位给次近者，避免把所有单压给同一人)
     """
 
     def __init__(
         self,
         *,
         urgent_within_minutes: int = 20,
+        max_load_per_rider: int = 3,
         distance: DistanceProvider | None = None,
     ) -> None:
         self._urgent_within_minutes = urgent_within_minutes
+        self._max_load_per_rider = max(1, int(max_load_per_rider))
         self._distance_provider = distance or HaversineDistanceProvider()
 
     def plan(
@@ -131,18 +134,18 @@ class RulesPlanner(DispatchPlanner):
                 )
                 return pick, "batch_merchant", "同店拼单：派给已服务该商家的骑手"
 
-        # Branch 3: load balance then proximity.
-        pick = min(
+        # Branch 3: nearest rider with load cap（就近优先，美团式指派；
+        # 负载达到上限的骑手让位给次近者，防止把所有单压给同一人）。
+        ordered = sorted(
             riders,
-            key=lambda r: (loads[r.id], self._distance(r, order), r.id),
+            key=lambda r: (self._distance(r, order), loads[r.id], r.id),
         )
-        peers = [r for r in riders if loads[r.id] == loads[pick.id]]
-        reason = (
-            "负载均衡：在手单相同，离取餐点更近"
-            if len(peers) > 1
-            else "负载均衡：在手单更少"
-        )
-        return pick, "load_balance", reason
+        eligible = [r for r in ordered if loads[r.id] < self._max_load_per_rider]
+        pick = eligible[0] if eligible else ordered[0]
+        reason = "就近派单：派给距取餐点最近的骑手"
+        if pick.id != ordered[0].id:
+            reason = "就近派单：最近骑手负载已满，顺延至次近"
+        return pick, "nearest", reason
 
     def _distance(self, rider: PlanRider, order: PlanOrder) -> float:
         return self._distance_provider.distance_m(rider.position, order.pickup)

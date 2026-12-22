@@ -6,12 +6,14 @@ import { TextInput } from '@astryxdesign/core/TextInput'
 import { Button } from '@astryxdesign/core/Button'
 import { orderLabel, stageClass, type Order, type Place } from './scenario'
 
-export function MerchantDesk({ orders, shops, initialShop, busy, onAccept }: {
+export function MerchantDesk({ orders, shops, initialShop, busy, onAccept, onPickup }: {
   orders: Order[]
   shops: Place[]
   initialShop: string
   busy?: boolean
   onAccept: (id: number, prep: number) => void
+  /** 取餐中订单 → 骑手已到店取餐（美团链路：出餐 → 取餐 → 配送中） */
+  onPickup: (id: number) => void
 }) {
   const [shop, setShop] = useState(initialShop || shops[0]?.name || '')
   const mine = orders.filter(order => order.shop === shop)
@@ -57,6 +59,13 @@ export function MerchantDesk({ orders, shops, initialShop, busy, onAccept }: {
             </HStack>
             <b>{order.item} → {order.address}</b>
             <small>{order.prep ? `预估出餐 ${order.prep} 分钟` : '样例订单，出餐已完成'}</small>
+            {order.stage === '取餐中' && (
+              <HStack align="end" gap={3} className="accept-row">
+                <small className="lede">骑手配送中，到店后点击取餐：</small>
+                <Button label={busy ? '处理中…' : '骑手已取餐'} variant="primary"
+                  isDisabled={!!busy} onClick={() => onPickup(order.id)} />
+              </HStack>
+            )}
           </article>
         ))}
         {!accepted.length && <p className="lede">还没有已接订单。</p>}

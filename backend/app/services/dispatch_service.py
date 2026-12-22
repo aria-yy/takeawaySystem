@@ -552,7 +552,7 @@ class DispatchService:
         return [
             {
                 "mode": "rules",
-                "description": "规则保底（urgent / batch_merchant / load_balance）",
+                "description": "规则保底（urgent / batch_merchant / nearest 就近+负载上限）",
             },
             {"mode": "greedy", "description": "贪心基线（最近取餐点）"},
             {"mode": "ga", "description": "遗传算法 PDPTW（超时优先 + 总配送时长）"},

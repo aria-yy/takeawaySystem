@@ -96,13 +96,19 @@ class OrderService:
                 [float(pickup_lng), float(pickup_lat)],
                 [float(payload.dropoff_lng), float(payload.dropoff_lat)],
             ]
+        # 时区归一化：SQLite 落库会丢掉 tzinfo 只存墙上时钟，带时区的入参
+        # （如 +08:00）必须先转成 UTC，否则读回后被当作 UTC、时限凭空 +8 小时，
+        # urgent 分支永不触发、超时判定错位。
+        required_at = payload.required_delivery_at
+        if required_at is not None and required_at.tzinfo is not None:
+            required_at = required_at.astimezone(timezone.utc)
         order = Order(
             order_no=order_no,
             merchant_id=payload.merchant_id,
             items_summary=payload.items_summary,
             pickup_address=pickup,
             dropoff_address=payload.dropoff_address,
-            required_delivery_at=payload.required_delivery_at,
+            required_delivery_at=required_at,
             pickup_lng=pickup_lng,
             pickup_lat=pickup_lat,
             dropoff_lng=payload.dropoff_lng,
@@ -167,6 +173,9 @@ class OrderService:
                 trigger="new_order",
                 mode=self._settings.dispatch_default_mode,
             )
+            # auto_dispatch 在同一 session 改写了 rider_id：expire 后重取，
+            # 否则响应快照里 rider_name 还是接单前的旧值（None）
+            self._session.expire(order)
             refreshed = self.get_order(order_id)
         return refreshed, dispatch_result
 

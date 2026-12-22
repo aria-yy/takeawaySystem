@@ -165,6 +165,11 @@ class SimulationService:
         if clear_orders:
             self._session.execute(delete(Order))
             self._session.flush()
+            # 清单后骑手状态对账：0 单在手的"配送中"骑手回置空闲
+            from app.services.rider_service import RiderService
+
+            RiderService(self._session).reconcile_statuses()
+            self._session.flush()
 
         merchants = self._resolve_merchants(merchant_ids)
         if not merchants:
