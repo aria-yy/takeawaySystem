@@ -428,3 +428,28 @@ body,
 .queue-row.queue-overdue .stage { color: #dc2626; border-color: #fca5a5; }
 .queue-row.queue-overdue time { color: #b91c1c; }
 .stage.picking { color: #b45309; background: #fff7ed; }
+
+/* ---- 骑手图标（iconfont qishou.svg）与回放脉冲 ---- */
+.amap-rider-img {
+  width: 34px;
+  height: auto;
+  border-radius: 50%;
+  background: #fff;
+  padding: 2px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, .28);
+}
+.amap-rider-img.amap-ghost { width: 24px; opacity: .55; }
+.amap-rider-img.amap-idle { width: 20px; opacity: .5; filter: grayscale(.5); }
+.amap-rider-move { position: relative; display: grid; place-items: center; }
+.amap-pulse {
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  background: rgba(234, 88, 12, .35);
+  animation: amap-pulse 1.6s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes amap-pulse {
+  0% { transform: scale(.55); opacity: .9; }
+  100% { transform: scale(1.55); opacity: 0; }
+}

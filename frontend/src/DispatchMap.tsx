@@ -109,13 +109,13 @@ function AMapView({ order, fleet, riders, places, progress, overlayKey, onSelect
     })
     map.add(pin(order.route[0], true, order.shop))
     map.add(pin(order.route[order.route.length - 1], false, order.address))
-    // 选中骑手（marker 存 ref，由回放进度单独驱动）
+    // 选中骑手（marker 存 ref，由回放进度单独驱动；iconfont 骑手 SVG + 脉冲光圈）
     if (order.rider) {
       const position = pointAlong(order.route, progress)
       riderMarkerRef.current = new AMap.Marker({ anchor: 'center',
         position: new AMap.LngLat(position[0], position[1]),
         title: order.rider,
-        content: '<i class="amap-pin rider" style="color:#ea580c"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M19 7h-3V5h3zM9 3h6v2H9zM5 11l4-5h6l4 5h-4l-2 3H9l-2-3zM3 18h18v2H3z"/></svg></i>',
+        content: `<div class="amap-rider-move"><i class="amap-pulse"></i><img class="amap-rider-img" src="${asset('qishou.svg')}" alt=""></div>`,
       })
       map.add(riderMarkerRef.current)
     } else {
@@ -126,7 +126,7 @@ function AMapView({ order, fleet, riders, places, progress, overlayKey, onSelect
       map.add(new AMap.Marker({ anchor: 'center',
         position: new AMap.LngLat(...pointAlong(item.route, item.progress) as [number, number]),
         title: `${item.rider} · #${orderLabel(item)}`,
-        content: '<i class="amap-pin rider ghost" style="color:#ea580c;opacity:.6"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="6"/></svg></i>',
+        content: `<img class="amap-rider-img amap-ghost" src="${asset('qishou.svg')}" alt="">`,
       }))
       map.add(new AMap.Marker({ anchor: 'center',
         position: new AMap.LngLat(...pointAlong(item.route, item.progress) as [number, number]),
@@ -141,7 +141,7 @@ function AMapView({ order, fleet, riders, places, progress, overlayKey, onSelect
         map.add(new AMap.Marker({ anchor: 'center',
           position: new AMap.LngLat(rider.anchor[0], rider.anchor[1]),
           title: `空闲骑手 ${rider.name}`,
-          content: '<i class="amap-pin idle" style="color:#64748b;opacity:.8"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="4"/></svg></i>',
+          content: `<img class="amap-rider-img amap-idle" src="${asset('qishou.svg')}" alt="">`,
         }))
       }
     }
