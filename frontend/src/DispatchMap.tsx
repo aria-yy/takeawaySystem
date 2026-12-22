@@ -100,7 +100,7 @@ function AMapView({ order, fleet, riders, places, progress, overlayKey, onSelect
       }))
     }
     // 商家/送达 pins
-    const pin = (point: Point, pickup: boolean, title: string) => new AMap.Marker({
+    const pin = (point: Point, pickup: boolean, title: string) => new AMap.Marker({ anchor: 'center',
       position: new AMap.LngLat(point[0], point[1]),
       title,
       content: `<i class="amap-pin ${pickup ? 'pickup' : 'dropoff'}" style="color:${pickup ? '#2563eb' : '#16a34a'}">${pickup
@@ -112,7 +112,7 @@ function AMapView({ order, fleet, riders, places, progress, overlayKey, onSelect
     // 选中骑手（marker 存 ref，由回放进度单独驱动）
     if (order.rider) {
       const position = pointAlong(order.route, progress)
-      riderMarkerRef.current = new AMap.Marker({
+      riderMarkerRef.current = new AMap.Marker({ anchor: 'center',
         position: new AMap.LngLat(position[0], position[1]),
         title: order.rider,
         content: '<i class="amap-pin rider" style="color:#ea580c"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M19 7h-3V5h3zM9 3h6v2H9zM5 11l4-5h6l4 5h-4l-2 3H9l-2-3zM3 18h18v2H3z"/></svg></i>',
@@ -123,12 +123,12 @@ function AMapView({ order, fleet, riders, places, progress, overlayKey, onSelect
     }
     // 其它骑手与空闲骑手
     for (const item of others) {
-      map.add(new AMap.Marker({
+      map.add(new AMap.Marker({ anchor: 'center',
         position: new AMap.LngLat(...pointAlong(item.route, item.progress) as [number, number]),
         title: `${item.rider} · #${orderLabel(item)}`,
         content: '<i class="amap-pin rider ghost" style="color:#ea580c;opacity:.6"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="6"/></svg></i>',
       }))
-      map.add(new AMap.Marker({
+      map.add(new AMap.Marker({ anchor: 'center',
         position: new AMap.LngLat(...pointAlong(item.route, item.progress) as [number, number]),
         title: `查看${item.rider}的配送路线`,
         content: `<button class="amap-hit" data-order="${item.id}"><i style="color:#ea580c"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M19 7h-3V5h3zM9 3h6v2H9zM5 11l4-5h6l4 5h-4l-2 3H9l-2-3zM3 18h18v2H3z"/></svg></i></button>`,
@@ -138,7 +138,7 @@ function AMapView({ order, fleet, riders, places, progress, overlayKey, onSelect
       if (!looksLikeGeo([rider.anchor])) continue
       const busy = fleet.some(item => item.rider === rider.name && isDeliveringStage(item.stage))
       if (!busy) {
-        map.add(new AMap.Marker({
+        map.add(new AMap.Marker({ anchor: 'center',
           position: new AMap.LngLat(rider.anchor[0], rider.anchor[1]),
           title: `空闲骑手 ${rider.name}`,
           content: '<i class="amap-pin idle" style="color:#64748b;opacity:.8"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="4"/></svg></i>',
@@ -148,7 +148,7 @@ function AMapView({ order, fleet, riders, places, progress, overlayKey, onSelect
     // 商家分布（背景信息）
     for (const place of places) {
       if (!looksLikeGeo([place.point])) continue
-      map.add(new AMap.Marker({
+      map.add(new AMap.Marker({ anchor: 'center',
         position: new AMap.LngLat(place.point[0], place.point[1]),
         title: place.name,
         content: '<i class="amap-pin merchant-dot" style="color:#2563eb;opacity:.5"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="6"/></svg></i>',
