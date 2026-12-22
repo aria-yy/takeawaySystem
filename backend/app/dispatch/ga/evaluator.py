@@ -239,9 +239,9 @@ class RouteEvaluator:
                 delivery_eta=per_order_eta.get(order_idx),
                 overdue=per_order_late.get(order_idx, False),
                 reason=(
-                    "genetic PDPTW（预计超时）"
+                    "遗传调度：联合安排骑手和取送顺序（预计超时）"
                     if per_order_late.get(order_idx, False)
-                    else "genetic PDPTW"
+                    else "遗传调度：联合安排骑手和取送顺序，先压超时再缩短时长"
                 ),
                 branch="ga",
             )

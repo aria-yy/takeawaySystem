@@ -59,7 +59,7 @@ class GreedyPlanner(DispatchPlanner):
                     rider_id=pick.id,
                     sequence=seq_by_rider[pick.id],
                     route_stops=stops,
-                    reason="贪心基线：距取餐点最近",
+                    reason="骑手抢单：距取餐点最近",
                     branch="greedy_nearest",
                 )
             )

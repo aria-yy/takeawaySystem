@@ -157,6 +157,7 @@ class OrderService:
                 trigger="new_order",
                 mode=self._settings.dispatch_default_mode,
             )
+            self._session.expire_all()
             refreshed = self.get_order(order_id)
         return refreshed, dispatch_result
 

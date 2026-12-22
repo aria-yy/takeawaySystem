@@ -113,7 +113,7 @@ export function createOrder(input: {
   const to = addresses.find(address => address.name === input.address) ?? addresses[0]
   const route: Point[] = [from.point, to.point]
   const px = Math.hypot(to.point[0] - from.point[0], to.point[1] - from.point[1])
-  return { ...input, stage: '待接单', progress: 0, route, km: Math.round(px / 90) / 10 }
+  return { ...input, stage: '待接单', progress: 0, route, km: Math.round((px / 260) * 10) / 10 }
 }
 
 export function assignByRules(source: Order[]) {

@@ -1,29 +1,25 @@
-import { useMemo, useState } from 'react'
 import { Heading } from '@astryxdesign/core/Heading'
 import { HStack } from '@astryxdesign/core/HStack'
 import { VStack } from '@astryxdesign/core/VStack'
 import { Button } from '@astryxdesign/core/Button'
 import { formatMinutes, formatRate, type DispatchMetrics } from './metrics'
-import {
-  previewAllStrategies,
-  type StrategyKey,
-  type StrategyPreview,
-} from './strategyCompare'
+import { type StrategyKey } from './strategyCompare'
 import { type Order, type Rider } from './scenario'
+import { branchLabel, relationshipCopy, strategyCopy } from './ruleCopy'
 
-const strategyMeta: Record<StrategyKey, { name: string; detail: string }> = {
-  greedy: {
-    name: '骑手抢单',
-    detail: '谁离取餐点近谁接。容易挤在同一片区，作为对照基线。',
-  },
-  rules_fallback: {
-    name: '规则保底',
-    detail: '三条分支：临近超时的先派，在手单少的优先，相同负载再比距离。',
-  },
-  genetic: {
-    name: '遗传调度',
-    detail: '把骑手分配和取送顺序放在一起求解，目标是少超时，再缩短总配送时长。',
-  },
+export type ResultSource = '实测' | '仿真' | '干跑' | '占位'
+
+export type StrategyRunResult = {
+  metrics: DispatchMetrics
+  notes: string[]
+  assignments: Array<{
+    orderNo: string
+    rider: string
+    branch: string
+    reason: string
+  }>
+  source: ResultSource
+  explanation?: string
 }
 
 function MetricRows({ metrics, emptyHint }: { metrics: DispatchMetrics; emptyHint?: string }) {
@@ -45,83 +41,72 @@ function MetricRows({ metrics, emptyHint }: { metrics: DispatchMetrics; emptyHin
   )
 }
 
+const emptyMetrics = (orders: Order[], pending: number): DispatchMetrics => ({
+  orderCount: orders.length,
+  pendingAccept: orders.filter(order => order.stage === '待接单').length,
+  pendingDispatch: pending,
+  delivering: orders.filter(order => order.stage === '配送中').length,
+  lateCount: 0,
+  overtimeRate: null,
+  totalKm: 0,
+  totalEtaMinutes: null,
+})
+
 export function ExperimentDesk({
   orders,
   riders,
   notes,
   busy,
   lastStrategy,
+  appliedName,
+  mode,
   runResults,
   onAssign,
   onCompare,
+  onResetDemo,
 }: {
   orders: Order[]
   riders: Rider[]
   notes: string[]
   busy?: boolean
   lastStrategy?: StrategyKey | null
-  /** 已实际跑过 API/仿真写回后的分策略指标 */
-  runResults?: Partial<Record<StrategyKey, {
-    metrics: DispatchMetrics
-    notes: string[]
-    source: '实测' | '干跑' | '占位'
-  }>>
+  appliedName?: string | null
+  mode: 'api' | 'sim'
+  runResults?: Partial<Record<StrategyKey, StrategyRunResult>>
   onAssign: (strategy: StrategyKey) => void
   onCompare: () => void
+  onResetDemo?: () => void
 }) {
-  const [showDryRun, setShowDryRun] = useState(true)
   const pending = orders.filter(order => order.stage === '待派单').length
-  const previews = useMemo(
-    () => previewAllStrategies(orders, riders.length ? riders : undefined),
-    [orders, riders],
-  )
-
-  function cardMetrics(preview: StrategyPreview): {
-    metrics: DispatchMetrics
-    hint?: string
-    source: string
-  } {
-    const ran = runResults?.[preview.strategy]
-    if (ran) {
-      return { metrics: ran.metrics, source: ran.source }
-    }
-    if (preview.strategy === 'genetic' && preview.placeholder) {
-      return {
-        metrics: preview.metrics,
-        hint: preview.placeholder,
-        source: '占位',
-      }
-    }
-    if (showDryRun) {
-      return {
-        metrics: preview.metrics,
-        hint: preview.dryRun ? '前端干跑预估（未写库）；点「执行派单」才会调用 API。' : undefined,
-        source: '干跑',
-      }
-    }
-    return {
-      metrics: {
-        orderCount: orders.length,
-        pendingAccept: 0,
-        pendingDispatch: pending,
-        delivering: 0,
-        lateCount: 0,
-        overtimeRate: null,
-        totalKm: 0,
-        totalEtaMinutes: null,
-      },
-      hint: '待引擎运行',
-      source: '待运行',
-    }
-  }
+  const pendingAccept = orders.filter(order => order.stage === '待接单').length
+  const keys: StrategyKey[] = ['greedy', 'rules_fallback', 'genetic']
 
   return (
     <VStack gap={5} padding={6} className="directory experiment">
       <Heading level={1}>实验对照</Heading>
+      <p className="lede">{relationshipCopy}</p>
       <p className="lede">
-        同一批待派订单可对比三种策略。超时单数、超时率和总配送时长在干跑预估或实际派单后回填，不预写提升比例。
-        当前 {orders.length} 笔：待派单 {pending}，配送中 {orders.filter(o => o.stage === '配送中').length}。
+        当前数据来自{mode === 'api' ? ' API 实测' : ' 本地仿真'}。
+        当前 {orders.length} 笔：待接单 {pendingAccept}，待派单 {pending}，配送中 {orders.filter(o => o.stage === '配送中').length}。
+        {appliedName
+          ? ` 当前已应用到订单上的策略：${appliedName}。`
+          : ' 还没有从本页执行过策略；已在配送中的订单可能来自更早的自动派单或演示种子。'}
       </p>
+      {!pending && (
+        <VStack gap={2}>
+          <p className="lede">
+            现在没有待派单，所以不能执行派单。请先下单并由商家接单（接单后会停在待派单），
+            {mode === 'api' ? '或恢复江湾演示数据后再对比。' : '或切回仿真后刷新页面重新载入样例。'}
+          </p>
+          {mode === 'api' && onResetDemo && (
+            <Button
+              label={busy ? '恢复中…' : '恢复演示待派单'}
+              isDisabled={!!busy}
+              onClick={onResetDemo}
+            />
+          )}
+        </VStack>
+      )}
       {!orders.length && <p className="lede">暂无订单可对照。请先下单并由商家接单，或确认 API 已启动。</p>}
       <HStack gap={3} wrap="wrap" align="center">
         <Button
@@ -130,45 +115,67 @@ export function ExperimentDesk({
           isDisabled={!!busy || !orders.length}
           onClick={onCompare}
         />
-        <Button
-          label={showDryRun ? '隐藏干跑预估' : '显示干跑预估'}
-          onClick={() => setShowDryRun(value => !value)}
-        />
+        <small className="lede">
+          {mode === 'api'
+            ? '对比调用后端规划，三种策略看同一批待派单，不会写库。'
+            : '仿真对比是本地干跑，遗传调度需到 API 模式查看后端求解。'}
+        </small>
       </HStack>
       <HStack gap={4} align="stretch" wrap="wrap" className="strategies">
-        {previews.map(preview => {
-          const meta = strategyMeta[preview.strategy]
-          const { metrics, hint, source } = cardMetrics(preview)
-          const isGenetic = preview.strategy === 'genetic'
+        {keys.map(strategy => {
+          const meta = strategyCopy[strategy]
+          const ran = runResults?.[strategy]
+          const metrics = ran?.metrics ?? emptyMetrics(orders, pending)
+          const source = ran?.source ?? '待运行'
           return (
-            <article key={preview.strategy}>
+            <article key={strategy}>
               <HStack align="center" gap={2} justify="between">
                 <strong>{meta.name}</strong>
                 <small className="stage waiting">{source}</small>
               </HStack>
-              <p>{meta.detail}</p>
-              <MetricRows metrics={metrics} emptyHint={hint} />
+              <p>{ran?.explanation || meta.detail}</p>
+              {source === '占位' ? (
+                <p className="lede">仿真模式不算遗传指标。请切到 API 后点「刷新策略对比」，这里会显示后端规划结果。</p>
+              ) : (
+                <MetricRows
+                  metrics={metrics}
+                  emptyHint={ran ? undefined : '尚未对比或执行。点「刷新策略对比」查看规划结果。'}
+                />
+              )}
+              {!!ran?.assignments.length && (
+                <VStack gap={1} className="assignment-list">
+                  <b>派给谁、为什么</b>
+                  {ran.assignments.map(item => (
+                    <small key={`${strategy}-${item.orderNo}`}>
+                      #{item.orderNo} → {item.rider}
+                      {item.branch ? ` · ${branchLabel[item.branch] ?? item.branch}` : ''}
+                      {item.reason ? ` · ${item.reason}` : ''}
+                    </small>
+                  ))}
+                </VStack>
+              )}
               <Button
                 label={
-                  busy && lastStrategy === preview.strategy
+                  busy && lastStrategy === strategy
                     ? '派单中…'
-                    : isGenetic
-                      ? (pending ? '执行遗传' : '无待派单')
-                      : pending
-                        ? `执行${meta.name}`
-                        : '无待派单'
+                    : pending
+                      ? `执行${meta.name}`
+                      : '无待派单'
                 }
                 variant="primary"
                 isDisabled={!!busy || !pending}
-                onClick={() => onAssign(preview.strategy)}
+                onClick={() => onAssign(strategy)}
               />
             </article>
           )
         })}
       </HStack>
+      {!!riders.length && (
+        <p className="lede">可用骑手 {riders.length} 名。规则保底会把他们的在手单和正在服务的商家算进去。</p>
+      )}
       {!!notes.length && (
         <VStack gap={2}>
-          <Heading level={3}>最近一次派单说明</Heading>
+          <Heading level={3}>最近一次说明</Heading>
           {notes.map(note => <p className="lede" key={note}>{note}</p>)}
         </VStack>
       )}

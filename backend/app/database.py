@@ -22,14 +22,20 @@ class DatabaseManager:
         self._session_factory: Optional[sessionmaker[Session]] = None
         # 进程内记住最近一次仿真 seed，供 GET /api/simulation/status 展示
         self.last_simulation_seed: Optional[int] = None
+        # 最近一次实际落库派单所用策略（rules / greedy / ga）
+        self.last_applied_dispatch_mode: Optional[str] = None
 
     @property
     def engine(self) -> Engine:
         if self._engine is None:
+            connect_args = {}
+            if self._settings.database_url.startswith("sqlite"):
+                connect_args["check_same_thread"] = False
             self._engine = create_engine(
                 self._settings.database_url,
                 echo=self._settings.database_echo,
                 pool_pre_ping=True,
+                connect_args=connect_args,
             )
         return self._engine
 

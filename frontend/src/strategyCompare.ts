@@ -6,8 +6,22 @@ import {
 } from './scenario'
 import type { DispatchMetrics } from './metrics'
 import { computeMetrics } from './metrics'
+import {
+  RULE_URGENT_MINUTES,
+  formatDispatchNote,
+  rulesReason,
+} from './ruleCopy'
 
 export type StrategyKey = 'greedy' | 'rules_fallback' | 'genetic'
+
+export type AssignmentExplain = {
+  orderId: number
+  orderNo: string
+  rider: string
+  branch: string
+  reason: string
+  note: string
+}
 
 export type StrategyPreview = {
   strategy: StrategyKey
@@ -15,9 +29,8 @@ export type StrategyPreview = {
   notes: string[]
   orders: Order[]
   metrics: DispatchMetrics
-  /** true = 仅前端预演，未写回后端 */
+  assignments: AssignmentExplain[]
   dryRun: boolean
-  /** genetic 等尚未可用时的占位说明 */
   placeholder?: string
 }
 
@@ -30,12 +43,27 @@ function distance(rider: Rider, order: Order): number {
   return Math.hypot(rider.anchor[0] - x, rider.anchor[1] - y)
 }
 
-/** 用骑手负载与取送距离粗算预计送达（演示用，非引擎权威结果）。 */
-function estimateEta(due: string, toPickup: number, km: number, load: number): string {
+function dueMinutes(due: string): number | null {
   const match = /^(\d{1,2}):(\d{2})$/.exec(due.trim())
-  if (!match) return due
-  const dueMins = Number(match[1]) * 60 + Number(match[2])
-  // 假设「现在」大约在要求送达前 25 分钟；负载与路程推高到达时刻。
+  if (!match) return null
+  return Number(match[1]) * 60 + Number(match[2])
+}
+
+function shanghaiNowMinutes(): number {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Shanghai',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date())
+  const hour = Number(parts.find(part => part.type === 'hour')?.value ?? '0')
+  const minute = Number(parts.find(part => part.type === 'minute')?.value ?? '0')
+  return hour * 60 + minute
+}
+
+function estimateEta(due: string, toPickup: number, km: number, load: number): string {
+  const dueMins = dueMinutes(due)
+  if (dueMins == null) return due
   const now = dueMins - 25
   const travel = Math.round(toPickup / 90 * 10 + km * 8 + load * 12)
   const arrive = now + travel
@@ -64,34 +92,62 @@ function applyAssignments(
   }
 }
 
-/** 前端干跑：贪心 = 每单派给离取餐点最近的骑手。 */
-export function previewGreedy(source: Order[], fleet: Rider[] = seedRiders): StrategyPreview {
-  const pending = source.filter(order => order.stage === '待派单')
+function pendingSorted(source: Order[]): Order[] {
+  return source.filter(order => order.stage === '待派单')
     .sort((a, b) => a.due.localeCompare(b.due) || a.id - b.id)
+}
+
+function riderLoad(source: Order[], fleet: Rider[]): Map<string, number> {
+  return new Map(fleet.map(rider => [
+    rider.name,
+    source.filter(order => order.rider === rider.name && order.stage === '配送中').length,
+  ]))
+}
+
+function servingShops(source: Order[], fleet: Rider[]): Map<string, Set<string>> {
+  const map = new Map(fleet.map(rider => [rider.name, new Set<string>()]))
+  for (const order of source) {
+    if (order.stage === '配送中' && order.rider && map.has(order.rider)) {
+      map.get(order.rider)!.add(order.shop)
+    }
+  }
+  return map
+}
+
+export function previewGreedy(source: Order[], fleet: Rider[] = seedRiders): StrategyPreview {
+  const pending = pendingSorted(source)
   if (!pending.length || !fleet.length) {
-    const orders = source
     return {
       strategy: 'greedy',
       label: '骑手抢单',
       notes: [!pending.length ? '没有待派订单。' : '没有可用骑手。'],
-      orders,
-      metrics: computeMetrics(orders),
+      orders: source,
+      metrics: computeMetrics(source),
+      assignments: [],
       dryRun: true,
     }
   }
-  const load = new Map(fleet.map(rider => [
-    rider.name,
-    source.filter(order => order.rider === rider.name && order.stage === '配送中').length,
-  ]))
+  const load = riderLoad(source, fleet)
   const chosen = new Map<number, { rider: string; note: string; eta: string }>()
+  const assignments: AssignmentExplain[] = []
   for (const order of pending) {
     const pick = [...fleet].sort((a, b) => distance(a, order) - distance(b, order) || a.name.localeCompare(b.name))[0]
     const loadNow = load.get(pick.name) ?? 0
     const dist = distance(pick, order)
+    const reason = '骑手抢单：距取餐点最近'
+    const note = formatDispatchNote(orderLabel(order), order.due, pick.name, 'greedy_nearest', reason)
     chosen.set(order.id, {
       rider: pick.name,
-      note: `#${orderLabel(order)} 要求 ${order.due} 前送达，贪心派给距取餐点最近的${pick.name}`,
+      note,
       eta: estimateEta(order.due, dist, order.km, loadNow),
+    })
+    assignments.push({
+      orderId: order.id,
+      orderNo: orderLabel(order),
+      rider: pick.name,
+      branch: 'greedy_nearest',
+      reason,
+      note,
     })
     load.set(pick.name, loadNow + 1)
   }
@@ -102,44 +158,77 @@ export function previewGreedy(source: Order[], fleet: Rider[] = seedRiders): Str
     notes,
     orders,
     metrics: computeMetrics(orders),
+    assignments,
     dryRun: true,
   }
 }
 
-/** 前端干跑：规则保底（临近超时 → 在手少 → 距离）。 */
+/** 与后端 RulesPlanner 相同的优先级：临近超时 → 同店拼单 → 负载/距离。 */
 export function previewRules(source: Order[], fleet: Rider[] = seedRiders): StrategyPreview {
-  const pending = source.filter(order => order.stage === '待派单')
-    .sort((a, b) => a.due.localeCompare(b.due) || a.id - b.id)
+  const pending = pendingSorted(source)
   if (!pending.length || !fleet.length) {
-    const orders = source
     return {
       strategy: 'rules_fallback',
       label: '规则保底',
       notes: [!pending.length ? '没有待派订单。待接单要先由商家填写出餐时间并接单。' : '没有可用骑手。'],
-      orders,
-      metrics: computeMetrics(orders),
+      orders: source,
+      metrics: computeMetrics(source),
+      assignments: [],
       dryRun: true,
     }
   }
-  const load = new Map(fleet.map(rider => [
-    rider.name,
-    source.filter(order => order.rider === rider.name && order.stage === '配送中').length,
-  ]))
+  const load = riderLoad(source, fleet)
+  const affinity = servingShops(source, fleet)
+  const nowMins = shanghaiNowMinutes()
   const chosen = new Map<number, { rider: string; note: string; eta: string }>()
+  const assignments: AssignmentExplain[] = []
   for (const order of pending) {
-    const ranked = fleet.map(rider => ({
-      rider,
-      load: load.get(rider.name) ?? 0,
-      distance: distance(rider, order),
-    })).sort((a, b) => a.load - b.load || a.distance - b.distance)
-    const pick = ranked[0]
-    const tied = ranked.filter(item => item.load === pick.load).length > 1
+    const due = dueMinutes(order.due)
+    const urgent = due != null && due <= nowMins + RULE_URGENT_MINUTES
+    let pick = fleet[0]
+    let branch = 'load_balance'
+    let tied = false
+    if (urgent) {
+      pick = [...fleet].sort((a, b) => distance(a, order) - distance(b, order) || a.name.localeCompare(b.name))[0]
+      branch = 'urgent'
+    } else {
+      const batch = fleet.filter(rider => affinity.get(rider.name)?.has(order.shop))
+      if (batch.length) {
+        pick = [...batch].sort((a, b) =>
+          (load.get(a.name) ?? 0) - (load.get(b.name) ?? 0)
+          || distance(a, order) - distance(b, order)
+          || a.name.localeCompare(b.name))[0]
+        branch = 'batch_merchant'
+      } else {
+        const ranked = fleet.map(rider => ({
+          rider,
+          load: load.get(rider.name) ?? 0,
+          distance: distance(rider, order),
+        })).sort((a, b) => a.load - b.load || a.distance - b.distance || a.rider.name.localeCompare(b.rider.name))
+        pick = ranked[0].rider
+        tied = ranked.filter(item => item.load === ranked[0].load).length > 1
+        branch = 'load_balance'
+      }
+    }
+    const reason = rulesReason(branch, tied)
+    const note = formatDispatchNote(orderLabel(order), order.due, pick.name, branch, reason)
+    const dist = distance(pick, order)
+    const loadNow = load.get(pick.name) ?? 0
     chosen.set(order.id, {
-      rider: pick.rider.name,
-      note: `#${orderLabel(order)} 要求 ${order.due} 前送达，派给${pick.rider.name}（临近超时优先后：${tied ? '在手单相同，离取餐点更近' : '在手单更少'}）`,
-      eta: estimateEta(order.due, pick.distance, order.km, pick.load),
+      rider: pick.name,
+      note,
+      eta: estimateEta(order.due, dist, order.km, loadNow),
     })
-    load.set(pick.rider.name, pick.load + 1)
+    assignments.push({
+      orderId: order.id,
+      orderNo: orderLabel(order),
+      rider: pick.name,
+      branch,
+      reason,
+      note,
+    })
+    load.set(pick.name, loadNow + 1)
+    affinity.get(pick.name)?.add(order.shop)
   }
   const { orders, notes } = applyAssignments(source, chosen)
   return {
@@ -148,23 +237,30 @@ export function previewRules(source: Order[], fleet: Rider[] = seedRiders): Stra
     notes,
     orders,
     metrics: computeMetrics(orders),
+    assignments,
     dryRun: true,
   }
 }
 
-/**
- * 前端干跑无法本地跑 GA：指标留空，提示走 API「执行遗传」或 /dispatch/compare。
- * Stream B 已合入 main 后，API 模式 `strategy=ga|genetic` 为真实求解。
- */
 export function previewGeneticPlaceholder(source: Order[]): StrategyPreview {
   return {
     strategy: 'genetic',
     label: '遗传调度',
-    notes: ['前端干跑不含 GA 求解；请在 API 模式下点「执行遗传」写入真实派单结果。'],
+    notes: ['仿真模式不能在浏览器里跑遗传算法。请切到 API，点「刷新策略对比」看后端规划，或点「执行遗传调度」写入结果。'],
     orders: source,
-    metrics: computeMetrics(source),
+    metrics: {
+      orderCount: source.length,
+      pendingAccept: source.filter(order => order.stage === '待接单').length,
+      pendingDispatch: source.filter(order => order.stage === '待派单').length,
+      delivering: source.filter(order => order.stage === '配送中').length,
+      lateCount: 0,
+      overtimeRate: null,
+      totalKm: 0,
+      totalEtaMinutes: null,
+    },
+    assignments: [],
     dryRun: true,
-    placeholder: '干跑无 GA；API：POST /api/dispatch/run strategy=ga（兼容 genetic）',
+    placeholder: '仿真干跑不含遗传求解；API 对比会返回真实规划，且不会写库。',
   }
 }
 

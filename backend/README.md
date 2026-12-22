@@ -53,8 +53,11 @@ REST：
 |------|------|------|
 | `GET` | `/api/dispatch/modes` | 可用模式 |
 | `POST` | `/api/dispatch/plan` | 只规划不落库 |
+| `POST` | `/api/dispatch/compare` | 同一批待派单分别规划三种策略，返回指标、每单原因和规则说明，不写库 |
+| `GET` | `/api/dispatch/status` | 待派数量与最近一次实际执行的策略 |
 | `POST` | `/api/dispatch/run` | 规划并可自动派单（`mode` 或兼容 `strategy`） |
 | `POST` | `/api/dispatch/replan` | 手动触发重规划 |
+| `POST` | `/api/demo/reset` | 演示重置：必须 `confirm=true`，覆盖当前库并恢复江湾种子 |
 
 重规划钩子：商家接单进入待派池、骑手状态/位置变更、订单送达导致骑手空闲时，在 `AUTO_DISPATCH=true` 下自动调用。
 

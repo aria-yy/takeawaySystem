@@ -43,7 +43,7 @@ export function MerchantDesk({ orders, shops, initialShop, busy, onAccept }: {
       </aside>
       <VStack gap={4} padding={5} className="detail-pane">
         <Heading level={2}>{shop || '请选择门店'}</Heading>
-        <p className="lede">预估出餐时间会记在订单上，供之后的调度使用。这里不会运行派单算法。</p>
+        <p className="lede">预估出餐时间会记在订单上。接单后订单停在「待派单」，请到实验页选择骑手抢单、规则保底或遗传调度再执行。这里不会自动派单。</p>
         <Heading level={3}>待接单</Heading>
         {waiting.map(order => <AcceptRow key={order.id} order={order} busy={busy} onAccept={onAccept} />)}
         {!waiting.length && <p className="lede">这家店没有待接订单。</p>}

@@ -26,8 +26,13 @@ from app.models.enums import OrderStatus, RiderStatus
 from app.models.merchant import Merchant
 from app.models.order import Order
 from app.models.rider import Rider
+from app.services.order_mapper import OrderMapper
 
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
+
+
+def math_hypot(a: tuple[float, float], b: tuple[float, float]) -> float:
+    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
 
 
 def _due_clock(value: datetime | None) -> str:
@@ -47,6 +52,45 @@ class DispatchResult:
     assignments: list[Assignment] = field(default_factory=list)
     trigger: Optional[str] = None
     applied: bool = True
+
+
+STRATEGY_CATALOG: tuple[dict[str, str], ...] = (
+    {
+        "mode": "greedy",
+        "ui_key": "greedy",
+        "name": "骑手抢单",
+        "explanation": (
+            "对照基线：每单派给距取餐点最近的骑手，不考虑在手单多少。"
+            "容易让同一片区的骑手扎堆。"
+        ),
+    },
+    {
+        "mode": "rules",
+        "ui_key": "rules_fallback",
+        "name": "规则保底",
+        "explanation": (
+            "内部才按优先级选骑手：先看是否临近超时（约 20 分钟内），"
+            "超时单派给最近骑手；否则若已有骑手在服务同一商家，优先同店拼单；"
+            "再不然选在手单更少的骑手，负载相同再比谁离取餐点更近。"
+        ),
+    },
+    {
+        "mode": "ga",
+        "ui_key": "genetic",
+        "name": "遗传调度",
+        "explanation": (
+            "把「哪位骑手接哪些单」和「取送顺序」放在一起搜索，"
+            "目标是先减少超时单，再缩短总配送时长。"
+        ),
+    },
+)
+
+COMPARE_RELATIONSHIP = (
+    "骑手抢单、规则保底、遗传调度是三种可互换的派单策略，不是三层叠在一起跑。"
+    "对比时对同一批待派订单分别规划，不会自动写库。"
+    "只有点击某一策略的「执行」才会把那一种结果派出去。"
+    "优先级只存在于规则保底内部，用来决定这一单派给谁。"
+)
 
 
 class DispatchService:
@@ -185,8 +229,8 @@ class DispatchService:
         applied = self.apply_assignments(assignments)
         label = {
             "rules": "规则保底",
-            "greedy": "贪心基线",
-            "ga": "遗传算法",
+            "greedy": "骑手抢单",
+            "ga": "遗传调度",
         }.get(canonical, canonical)
         return DispatchResult(
             message=f"{label}已派 {applied} 单。",
@@ -245,7 +289,11 @@ class DispatchService:
                 order.progress = 0.08
             if item.delivery_eta is not None:
                 order.eta_at = item.delivery_eta
-            if item.route_stops:
+            # 规划器的 route_stops 目前只有取/送两点。已有沿街折线时保留，
+            # 避免派单把 #1033 这类五点路线收成斜穿街区的直线。
+            existing = order.route_points
+            keep_polyline = isinstance(existing, list) and len(existing) >= 3
+            if item.route_stops and not keep_polyline:
                 order.route_points = [[stop.x, stop.y] for stop in item.route_stops]
             rider.status = RiderStatus.DELIVERING
             applied += 1
@@ -274,13 +322,126 @@ class DispatchService:
 
     def list_modes(self) -> list[dict[str, str]]:
         return [
-            {
-                "mode": "rules",
-                "description": "规则保底（urgent / batch_merchant / load_balance）",
-            },
-            {"mode": "greedy", "description": "贪心基线（最近取餐点）"},
-            {"mode": "ga", "description": "遗传算法 PDPTW（超时优先 + 总配送时长）"},
+            {"mode": item["mode"], "description": f"{item['name']}：{item['explanation']}"}
+            for item in STRATEGY_CATALOG
         ]
+
+    def compare_pending(self) -> dict:
+        """对同一批待派订单分别规划三种策略，不落库。"""
+        pending = self.pending_pool()
+        riders = self.active_riders()
+        rider_by_id = {rider.id: rider for rider in riders}
+        order_by_id = {order.id: order for order in pending}
+        strategies: list[dict] = []
+        for item in STRATEGY_CATALOG:
+            canonical, assignments, notes = self.plan_pending(item["mode"])
+            metrics = self._plan_metrics(pending, riders, assignments)
+            strategies.append(
+                {
+                    "strategy": canonical,
+                    "ui_key": item["ui_key"],
+                    "name": item["name"],
+                    "explanation": item["explanation"],
+                    "assigned": len(assignments),
+                    "late_count": metrics["late_count"],
+                    "overtime_rate": metrics["overtime_rate"],
+                    "total_distance_km": metrics["total_distance_km"],
+                    "total_duration_minutes": metrics["total_duration_minutes"],
+                    "notes": list(notes),
+                    "assignments": [
+                        {
+                            "order_id": row.order_id,
+                            "order_no": (
+                                order_by_id[row.order_id].order_no
+                                if row.order_id in order_by_id
+                                else str(row.order_id)
+                            ),
+                            "rider_id": row.rider_id,
+                            "rider_name": (
+                                rider_by_id[row.rider_id].name
+                                if row.rider_id in rider_by_id
+                                else str(row.rider_id)
+                            ),
+                            "sequence": row.sequence,
+                            "reason": row.reason,
+                            "branch": row.branch,
+                            "overdue": row.overdue,
+                        }
+                        for row in assignments
+                    ],
+                }
+            )
+        return {
+            "applied": False,
+            "source": "api_plan",
+            "pending_count": len(pending),
+            "relationship": COMPARE_RELATIONSHIP,
+            "strategies": strategies,
+        }
+
+    def _plan_metrics(
+        self,
+        orders: Sequence[Order],
+        riders: Sequence[Rider],
+        assignments: Sequence[Assignment],
+    ) -> dict:
+        if not assignments:
+            return {
+                "late_count": 0,
+                "overtime_rate": None,
+                "total_distance_km": 0.0,
+                "total_duration_minutes": None,
+            }
+        order_by_id = {order.id: order for order in orders}
+        rider_by_id = {rider.id: rider for rider in riders}
+        now = datetime.now(timezone.utc)
+        late_count = 0
+        scored = 0
+        total_km = 0.0
+        duration_sum = 0.0
+        duration_n = 0
+        speed = 80.0
+        for item in assignments:
+            order = order_by_id.get(item.order_id)
+            rider = rider_by_id.get(item.rider_id)
+            if order is None:
+                continue
+            route = OrderMapper._resolve_route(order)
+            total_km += OrderMapper._distance_km(route)
+            eta = item.delivery_eta
+            if eta is None and rider is not None:
+                pickup = self._pickup_point(order)
+                dropoff = self._dropoff_point(order)
+                start = (
+                    float(rider.grid_x if rider.grid_x is not None else 500.0),
+                    float(rider.grid_y if rider.grid_y is not None else 400.0),
+                )
+                travel = (
+                    math_hypot(start, pickup) + math_hypot(pickup, dropoff)
+                ) / speed
+                eta = now + timedelta(minutes=travel + 2.0)
+            late = bool(item.overdue)
+            due = order.required_delivery_at
+            if due is not None and eta is not None:
+                if due.tzinfo is None:
+                    due = due.replace(tzinfo=timezone.utc)
+                if eta.tzinfo is None:
+                    eta = eta.replace(tzinfo=timezone.utc)
+                late = late or eta > due
+                duration_sum += max(0.0, (eta - now).total_seconds() / 60.0)
+                duration_n += 1
+                scored += 1
+            elif item.overdue:
+                late = True
+                scored += 1
+            if late:
+                late_count += 1
+        return {
+            "late_count": late_count,
+            "overtime_rate": (late_count / scored) if scored else None,
+            "total_distance_km": round(total_km, 1),
+            "total_duration_minutes": round(duration_sum, 1) if duration_n else None,
+        }
 
     def to_plan_order(self, order: Order, *, now: datetime) -> PlanOrder:
         pickup = self._pickup_point(order)

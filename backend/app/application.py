@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import (
+    DemoRouter,
     DispatchRouter,
     HealthRouter,
     MerchantRouter,
@@ -62,6 +63,7 @@ class TakeawayApplication:
         app.include_router(MerchantRouter(database).router, prefix=prefix)
         app.include_router(DispatchRouter(database).router, prefix=prefix)
         app.include_router(SimulationRouter(database).router, prefix=prefix)
+        app.include_router(DemoRouter(database).router, prefix=prefix)
         return app
 
     def create(self) -> FastAPI:

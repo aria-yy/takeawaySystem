@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models.enums import OrderStatus, RiderStatus
@@ -23,7 +23,36 @@ class SeedService:
         merchant_count = self._session.scalar(select(func.count()).select_from(Merchant)) or 0
         if merchant_count > 0:
             return
+        self._write_demo_data()
 
+    def reset_demo_data(self) -> dict[str, int]:
+        """显式演示动作：清空当前库中的订单/骑手/商家，再写入江湾种子。
+
+        不会在启动时自动调用。调用方必须由演示操作触发，并确认会覆盖当前演示库。
+        """
+        self._session.execute(delete(Order))
+        self._session.execute(delete(Rider))
+        self._session.execute(delete(Merchant))
+        self._session.commit()
+        self._write_demo_data()
+        pending = self._session.scalar(
+            select(func.count()).select_from(Order).where(
+                Order.status == OrderStatus.PENDING_DISPATCH
+            )
+        ) or 0
+        orders = self._session.scalar(select(func.count()).select_from(Order)) or 0
+        return {
+            "orders": int(orders),
+            "pending_dispatch": int(pending),
+            "merchants": int(
+                self._session.scalar(select(func.count()).select_from(Merchant)) or 0
+            ),
+            "riders": int(
+                self._session.scalar(select(func.count()).select_from(Rider)) or 0
+            ),
+        }
+
+    def _write_demo_data(self) -> None:
         merchants = [
             Merchant(
                 name="小满饭堂（滨江店）",

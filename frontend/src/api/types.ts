@@ -68,6 +68,15 @@ export type ApiOrderCreate = {
 /** 实验页策略键；发送 API 时仍可用 rules_fallback / genetic 别名。 */
 export type DispatchStrategy = 'rules_fallback' | 'greedy' | 'genetic' | 'rules' | 'ga'
 
+export type DispatchAssignment = {
+  order_id: number
+  rider_id: number
+  sequence: number
+  reason?: string
+  branch?: string
+  overdue?: boolean
+}
+
 export type DispatchRunResult = {
   message: string
   strategy: string
@@ -75,6 +84,12 @@ export type DispatchRunResult = {
   notes: string[]
   applied?: boolean
   trigger?: string | null
+  assignments?: DispatchAssignment[]
+}
+
+export type AcceptOrderResult = ApiOrder & {
+  dispatch_assigned?: number
+  dispatch_notes?: string[]
 }
 
 /** Stream C `GET /api/simulation/map` */
@@ -118,15 +133,52 @@ export type SimulationMapState = {
   orders?: Array<{ id: number; pickup: number[]; dropoff: number[]; progress?: number }>
 }
 
-/** 策略对比接口（若后端提供）；否则前端干跑。 */
+export type DispatchCompareAssignment = {
+  order_id: number
+  order_no: string
+  rider_id: number
+  rider_name: string
+  sequence: number
+  reason?: string
+  branch?: string
+  overdue?: boolean
+}
+
+/** 策略对比：同一批待派单分别规划，不落库。 */
 export type DispatchCompareResult = {
+  applied?: boolean
+  source?: string
+  pending_count?: number
+  relationship?: string
   strategies: Array<{
     strategy: string
+    ui_key?: string
+    name?: string
+    explanation?: string
     assigned: number
     late_count?: number
-    overtime_rate?: number
-    total_distance_km?: number
-    total_duration_minutes?: number
+    overtime_rate?: number | null
+    total_distance_km?: number | null
+    total_duration_minutes?: number | null
     notes?: string[]
+    assignments?: DispatchCompareAssignment[]
   }>
+}
+
+export type DispatchStatus = {
+  pending_accept: number
+  pending_dispatch: number
+  delivering: number
+  last_applied_mode?: string | null
+  last_applied_name?: string | null
+  auto_dispatch: boolean
+  relationship?: string
+}
+
+export type DemoResetResult = {
+  message: string
+  orders: number
+  pending_dispatch: number
+  merchants: number
+  riders: number
 }

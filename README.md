@@ -132,8 +132,8 @@ npm run dev
 ### 建议验收路径
 
 1. 顶栏保持 **API**，确认调度地图出现种子订单（如 `#1028`）。
-2. **下单** → 提交后到 **商家** 填出餐分钟并接单 → 订单进入待派单。
-3. **实验** →「按规则预派」→ 待派单变为配送中，骑手页可见在手单。
+2. **下单** → 提交后到 **商家** 填出餐分钟并接单 → 订单停在待派单（默认不自动派）。
+3. **实验** →「刷新策略对比」看三种策略的规划 → 再点其中一张卡的「执行」→ 待派单变为配送中。
 4. 若 API 未启动，顶栏会出现错误横幅，可点「改用仿真」继续看 UI。
 
 ### 常见问题
@@ -158,7 +158,8 @@ docker compose down
 | 商家 / 骑手目录 | `GET /api/merchants`、`GET /api/riders` |
 | 规则/贪心/遗传派单 | `POST /api/dispatch/run`（`rules` / `greedy` / `ga`；兼容 `rules_fallback` / `genetic`） |
 | 待派池 / 在手单 | `GET /api/orders/pending-pool`、`GET /api/riders/{id}/active-orders` |
-| 策略对比（可选） | `POST /api/dispatch/compare`（若 404，前端干跑兜底） |
+| 策略对比 | `POST /api/dispatch/compare`（只规划不写库，含每单派单原因） |
+| 演示重置 | `POST /api/demo/reset`（`confirm=true`，会覆盖当前演示库） |
 | 仿真快照 | `GET /api/simulation/status`（优先）、`GET /api/simulation/map` |
 
 API 客户端封装在 `frontend/src/api/`（`TakeawayApiClient` 类）。前端静态资源默认构建到 `/takeaway/` 子路径；站点根仍用 `/api` 与 `/health`。

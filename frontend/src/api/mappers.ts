@@ -1,3 +1,5 @@
+import { polylineKm } from '../atlas'
+import { displayRoute } from '../jiangwanRoads'
 import type { Order, Point, Rider, Stage } from '../scenario'
 import type { ApiOrder, ApiOrderStatus, ApiRider } from './types'
 
@@ -34,6 +36,10 @@ function asRoute(order: ApiOrder): Point[] {
   return [[500, 400], [520, 420]]
 }
 
+function atlasRoute(order: ApiOrder): Point[] {
+  return displayRoute(asRoute(order))
+}
+
 /** API 订单 → 工作台 Order（含地图示意字段）。 */
 export function mapApiOrder(order: ApiOrder): Order | null {
   const stage = statusToStage[order.status]
@@ -49,8 +55,8 @@ export function mapApiOrder(order: ApiOrder): Order | null {
     prep: order.estimated_prep_minutes ?? undefined,
     rider: order.rider_name ?? undefined,
     eta: clock(order.eta_at),
-    km: order.distance_km ?? 0,
-    route: asRoute(order),
+    km: polylineKm(atlasRoute(order)),
+    route: atlasRoute(order),
     progress: order.progress ?? 0,
     merchantId: order.merchant_id ?? undefined,
     riderId: order.rider_id ?? undefined,

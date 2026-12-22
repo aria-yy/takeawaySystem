@@ -5,6 +5,8 @@ import {
   Check, Crosshair, Grid3x3, House, MapPin, Minus, Moped, Navigation, Pause, Play, Plus, Store,
 } from 'lucide-react'
 import { MetricsStrip } from './MetricsStrip'
+import { polylineKm } from './atlas'
+import { displayRoute } from './jiangwanRoads'
 import { orderLabel, pointAlong, type Order, type Point, type Rider } from './scenario'
 
 const places = [
@@ -59,7 +61,7 @@ function RouteControl({ order, onPlay, playback }: {
           <strong>{order.rider ?? `#${orderLabel(order)}`}</strong>
         </section>
       </HStack>
-      <section><small>配送距离</small><strong>{order.km} km</strong></section>
+      <section><small>配送距离</small><strong>{polylineKm(displayRoute(order.route))} km</strong></section>
       <section><small>{order.eta ? '预计送达' : '要求送达'}</small>
         <strong>{order.eta ?? order.due}</strong></section>
       <Button
@@ -132,9 +134,10 @@ export function DispatchMap({ order, fleet, riders = [], onSelect, wide = false,
     return () => cancelAnimationFrame(frame)
   }, [wide])
 
-  const position = pointAlong(order.route, progress)
-  const focus = order.rider || playback !== 'idle' ? position : pointAlong(order.route, 0.5)
-  const direction = pointAlong(order.route, Math.min(1, progress + 0.01))
+  const drawn = displayRoute(order.route)
+  const position = pointAlong(drawn, progress)
+  const focus = order.rider || playback !== 'idle' ? position : pointAlong(drawn, 0.5)
+  const direction = pointAlong(drawn, Math.min(1, progress + 0.01))
   const heading = Math.atan2(direction[1] - position[1], direction[0] - position[0])
   const others = fleet.filter(item => item.rider && item.id !== order.id && item.stage === '配送中')
   const idleRiders = riders.filter(rider =>
@@ -155,15 +158,18 @@ export function DispatchMap({ order, fleet, riders = [], onSelect, wide = false,
         ))}
         <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} preserveAspectRatio="none" aria-hidden="true">
           <g strokeLinejoin="round" strokeLinecap="round" fill="none">
-            {wide && others.map(item => (
+            {wide && others.map(item => {
+              const ghost = displayRoute(item.route)
+              return (
               <g key={`ghost-${item.id}`} className="ghost-route">
-                <polyline points={item.route.join(' ')} stroke="white" strokeWidth="8" />
-                <polyline points={item.route.join(' ')} stroke="currentColor" strokeWidth="3.5" opacity="0.35" />
+                <polyline points={ghost.join(' ')} stroke="white" strokeWidth="8" />
+                <polyline points={ghost.join(' ')} stroke="currentColor" strokeWidth="3.5" opacity="0.35" />
               </g>
-            ))}
-            <polyline points={order.route.join(' ')} stroke="white" strokeWidth="12" />
-            <polyline points={order.route.join(' ')} stroke="currentColor" strokeWidth="7" />
-            <polyline points={order.route.join(' ')} pathLength="100" stroke="white" strokeWidth="2.5"
+              )
+            })}
+            <polyline points={drawn.join(' ')} stroke="white" strokeWidth="12" />
+            <polyline points={drawn.join(' ')} stroke="currentColor" strokeWidth="7" />
+            <polyline points={drawn.join(' ')} pathLength="100" stroke="white" strokeWidth="2.5"
               strokeDasharray=".7 4.3" />
           </g>
         </svg>
@@ -172,7 +178,7 @@ export function DispatchMap({ order, fleet, riders = [], onSelect, wide = false,
           const animated = wide ? Math.min(1, base + fleetTick * (1 - base) * 0.55) : base
           return (
             <button type="button" key={item.id} className="other-rider"
-              aria-label={`查看${item.rider}的配送路线`} style={at(pointAlong(item.route, animated))}
+              aria-label={`查看${item.rider}的配送路线`} style={at(pointAlong(displayRoute(item.route), animated))}
               onClick={() => onSelect(item)}><Moped size={20} /></button>
           )
         })}
