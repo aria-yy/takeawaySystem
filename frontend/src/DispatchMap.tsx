@@ -79,25 +79,39 @@ function AMapView({ order, fleet, riders, places, progress, overlayKey, onSelect
     map.clearMap()
     const others = fleet.filter(item =>
       item.rider && item.id !== order.id && isDeliveringStage(item.stage) && looksLikeGeo(item.route))
-    const color = '#d97706'
-    // 路线（JSAPI 2.0 签名：样式全部走 options.path；浅色地图上白描边 + 主色线芯）
+    // 选中订单路线高亮：白描边 + 蓝色主线 + 方向箭头；其它订单一律弱化为灰色细线
+    const selectedOverlays: any[] = []
     for (const item of [order, ...others]) {
       const selected = item.id === order.id
       const path = item.route.map(point => new AMap.LngLat(point[0], point[1]))
-      map.add(new AMap.Polyline({
-        path,
-        strokeColor: '#ffffff',
-        strokeWeight: selected ? 9 : 6,
-        strokeOpacity: selected ? 0.9 : 0.3,
-        showShadow: true,
-      }))
-      map.add(new AMap.Polyline({
-        path,
-        strokeColor: selected ? '#2563eb' : color,
-        strokeWeight: selected ? 5 : 3.5,
-        strokeOpacity: selected ? 0.95 : 0.4,
-        lineJoin: 'round',
-      }))
+      if (selected) {
+        const casing = new AMap.Polyline({
+          path,
+          strokeColor: '#ffffff',
+          strokeWeight: 9,
+          strokeOpacity: 0.9,
+          showShadow: true,
+        })
+        const core = new AMap.Polyline({
+          path,
+          strokeColor: '#2563eb',
+          strokeWeight: 5.5,
+          strokeOpacity: 0.95,
+          showDir: true,
+          lineJoin: 'round',
+        })
+        map.add(casing)
+        map.add(core)
+        selectedOverlays.push(casing, core)
+      } else {
+        map.add(new AMap.Polyline({
+          path,
+          strokeColor: '#94a3b8',
+          strokeWeight: 3,
+          strokeOpacity: 0.3,
+          lineJoin: 'round',
+        }))
+      }
     }
     // 商家/送达 pins
     const pin = (point: Point, pickup: boolean, title: string) => new AMap.Marker({ anchor: 'center',
@@ -157,7 +171,10 @@ function AMapView({ order, fleet, riders, places, progress, overlayKey, onSelect
     // 仅在切换选中订单（或首次就绪）时适配视野，不抢占用户的缩放/平移
     if (lastOrderIdRef.current !== order.id) {
       lastOrderIdRef.current = order.id
-      map.setFitView(undefined, false, [40, 40, 40, 40])
+      // 视野聚焦到选中订单的路线与起终点（而非全城所有覆盖物），
+      // 保证「点哪个订单就看得到哪条路线」
+      const focus = selectedOverlays.length ? selectedOverlays : undefined
+      map.setFitView(focus, false, [80, 80, 80, 80])
       // 适配后过于宏观时会没有地名标注（z13 以下几乎无标注），钳到 14 保证可读
       if (map.getZoom() < 14) map.setZoom(14)
     }
