@@ -519,7 +519,8 @@ export default function App() {
         {view === '商家' && <MerchantDesk key={merchantShop} orders={book} shops={shopPlaces}
           initialShop={merchantShop} busy={busy}
           onAccept={(id, prep) => { void handleAccept(id, prep) }}
-          onPickup={(id) => { void handlePickup(id) }} />}
+          onPickup={(id) => { void handlePickup(id) }}
+          onDispatch={(mode) => { void handleAssign(mode as StrategyKey) }} />}
         {view === '骑手' && <RiderDesk orders={book} riders={fleetRiders} onRoute={showRoute} />}
         {view === '实验' && <ExperimentDesk
           orders={book}
