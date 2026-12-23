@@ -113,13 +113,13 @@ function AMapView({ order, fleet, riders, places, progress, overlayKey, onSelect
         }))
       }
     }
-    // 商家/送达 pins
+    // 商家/送达 pins：图标与图例一致——取餐点=橙色店铺、送达点=绿色房子（描边风格）
     const pin = (point: Point, pickup: boolean, title: string) => new AMap.Marker({ anchor: 'center',
       position: new AMap.LngLat(point[0], point[1]),
       title,
-      content: `<i class="amap-pin ${pickup ? 'pickup' : 'dropoff'}" style="color:${pickup ? '#2563eb' : '#16a34a'}">${pickup
-        ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 10h18v10H3zM3 10l9-6 9 6"/></svg>'
-        : '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 11l9-8 9 8v9H3z"/></svg>'}</i>`,
+      content: `<i class="amap-pin ${pickup ? 'pickup' : 'dropoff'}" style="color:${pickup ? '#ea580c' : '#16a34a'};border-color:${pickup ? '#ea580c' : '#16a34a'}">${pickup
+        ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l2-4h14l2 4"/><path d="M3 8c0 1.6 1.2 2.6 2.67 2.6 1.46 0 2.66-1 2.66-2.6 0 1.6 1.2 2.6 2.67 2.6 1.46 0 2.67-1 2.67-2.6 0 1.6 1.2 2.6 2.66 2.6C19.8 10.6 21 9.6 21 8"/><path d="M5 10.6V20h14v-9.4"/><path d="M9 20v-5h6v5"/></svg>'
+        : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>'}</i>`,
     })
     map.add(pin(order.route[0], true, order.shop))
     map.add(pin(order.route[order.route.length - 1], false, order.address))
@@ -165,7 +165,7 @@ function AMapView({ order, fleet, riders, places, progress, overlayKey, onSelect
       map.add(new AMap.Marker({ anchor: 'center',
         position: new AMap.LngLat(place.point[0], place.point[1]),
         title: place.name,
-        content: '<i class="amap-pin merchant-dot" style="color:#2563eb;opacity:.5"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="6"/></svg></i>',
+        content: '<i class="amap-pin merchant-dot" style="color:#94a3b8;opacity:.45"><svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="6"/></svg></i>',
       }))
     }
     // 仅在切换选中订单（或首次就绪）时适配视野，不抢占用户的缩放/平移
