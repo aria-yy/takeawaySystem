@@ -15,6 +15,16 @@ class OrderMapper:
     """把持久化订单转成前端可用的 OrderRead。"""
 
     @classmethod
+    @staticmethod
+    def _as_utc(value: datetime | None) -> datetime | None:
+        """SQLite 读回的 datetime 丢失 tzinfo：库里统一存 UTC 墙钟，
+        此处补回 UTC 标记，否则序列化出的 ISO 无偏移、前端按本地时区
+        解析 → 显示的时间整体偏移 8 小时。"""
+        if value is None or value.tzinfo is not None:
+            return value
+        return value.replace(tzinfo=timezone.utc)
+
+    @classmethod
     def to_read(cls, order: Order, *, now: datetime | None = None) -> OrderRead:
         route = cls._resolve_route(order)
         return OrderRead(
@@ -28,7 +38,7 @@ class OrderMapper:
             items_summary=order.items_summary,
             pickup_address=order.pickup_address,
             dropoff_address=order.dropoff_address,
-            required_delivery_at=order.required_delivery_at,
+            required_delivery_at=cls._as_utc(order.required_delivery_at),
             estimated_prep_minutes=order.estimated_prep_minutes,
             pickup_lng=order.pickup_lng,
             pickup_lat=order.pickup_lat,
@@ -36,8 +46,8 @@ class OrderMapper:
             dropoff_lat=order.dropoff_lat,
             route_points=route,
             progress=float(order.progress or 0.0),
-            eta_at=order.eta_at,
-            pickup_eta_at=order.pickup_eta_at,
+            eta_at=cls._as_utc(order.eta_at),
+            pickup_eta_at=cls._as_utc(order.pickup_eta_at),
             distance_km=cls._distance_km(route),
             real_distance_km=(
                 float(order.real_distance_km)
@@ -50,7 +60,7 @@ class OrderMapper:
                 else None
             ),
             is_overdue=cls._is_overdue(order, now),
-            created_at=order.created_at,
+            created_at=cls._as_utc(order.created_at),
         )
 
     @staticmethod
