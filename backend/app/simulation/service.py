@@ -139,6 +139,7 @@ class SimulationService:
                 count=order_count,
                 merchants=merchants,
                 order_no_prefix="SEED",
+                riders=riders,
             )
 
         self._session.commit()
@@ -175,11 +176,13 @@ class SimulationService:
         if not merchants:
             raise ValueError("没有可用商家，请先 seed 或放置商家")
 
+        riders = list(self._session.scalars(select(Rider)).all())
         orders = self._persist_generated(
             seed=seed,
             count=count,
             merchants=merchants,
             order_no_prefix="SIM",
+            riders=riders,
         )
         self._session.commit()
         self._last_seed = int(seed)
@@ -354,6 +357,7 @@ class SimulationService:
         count: int,
         merchants: list[Merchant],
         order_no_prefix: str,
+        riders: list[Rider] | None = None,
     ) -> list[Order]:
         points = [
             (float(m.lng or 0.0), float(m.lat or 0.0)) for m in merchants
@@ -366,6 +370,28 @@ class SimulationService:
             merchant_names=names,
             order_no_prefix=order_no_prefix,
         )
+        # 配送中/已取餐的订单必须有骑手（真实平台语义）：就近指派现有骑手
+        # （负载优先 + 距离最近，避免远端骑手组合出超长路线），
+        # 并把骑手置为配送中，否则会出现"配送中却没有骑手"的演示脏数据。
+        from app.dispatch.geo import HaversineDistanceProvider
+
+        provider = HaversineDistanceProvider()
+        busy_riders = [rider for rider in (riders or []) if rider.lng is not None]
+        loads: dict[int, int] = {}
+
+        def pick_rider(index: int, merchant_pt: tuple[float, float]) -> Rider | None:
+            if not busy_riders:
+                return None
+            return min(
+                busy_riders,
+                key=lambda rider: (
+                    loads.get(rider.id, 0),
+                    provider.distance_m(
+                        (float(rider.lng), float(rider.lat)), merchant_pt
+                    ),
+                    rider.id,
+                ),
+            )
         # 避免与已有 order_no 冲突：同 seed 重复生成时追加时间戳后缀
         existing = set(self._session.scalars(select(Order.order_no)).all())
         stamp = datetime.now(timezone.utc).strftime("%H%M%S")
@@ -375,6 +401,7 @@ class SimulationService:
         now_base = datetime.now(timezone.utc).replace(second=0, microsecond=0)
         anchor = OrderGenerator.DEMO_BASE_UTC
         orders: list[Order] = []
+        spec_index = 0
         for spec in specs:
             order_no = spec.order_no
             if order_no in existing:
@@ -383,10 +410,19 @@ class SimulationService:
                 spec.required_delivery_at - anchor
             )
             merchant = merchants[spec.merchant_index]
+            rider = (
+                pick_rider(spec_index, (float(merchant.lng), float(merchant.lat)))
+                if spec.status in (OrderStatus.DELIVERING, OrderStatus.PICKED_UP)
+                else None
+            )
+            if rider is not None:
+                rider.status = RiderStatus.DELIVERING
+                loads[rider.id] = loads.get(rider.id, 0) + 1
             order = Order(
                 order_no=order_no,
                 status=spec.status,
                 merchant_id=merchant.id,
+                rider_id=rider.id if rider is not None else None,
                 items_summary=spec.items_summary,
                 pickup_address=merchant.name,
                 dropoff_address=spec.dropoff_address,

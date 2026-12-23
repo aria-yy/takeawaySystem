@@ -435,12 +435,14 @@ class DispatchService:
         refreshed = 0
         for order in delivering:
             rider = rider_rows.get(order.rider_id) if order.rider_id else None
-            if rider is None:
-                # 仿真生成的「配送中无骑手」单：退化为门店→送达点单段真实路线
-                if self._apply_single_leg_route(order) is not None:
+            if rider is not None and order.status == OrderStatus.DELIVERING:
+                # 取餐中：骑手尚未取餐，规划两段（骑手→门店→送达点）
+                if self._apply_real_route(rider, order) is not None:
                     refreshed += 1
                 continue
-            if self._apply_real_route(rider, order) is not None:
+            # 已取餐（配送中）或无骑手：剩余路线 = 门店→送达点 单段
+            # （美团语义：用户看到的是剩余配送里程，不含骑手已走过的取餐段）
+            if self._apply_single_leg_route(order) is not None:
                 refreshed += 1
         for order in pending:
             # 待派单无骑手：只规划门店→送达点一段真实路线做预览
