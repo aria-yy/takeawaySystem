@@ -284,7 +284,11 @@ export default function App() {
       }).format(new Date())
       const hh = String(Number.isFinite(hour) ? hour : 13).padStart(2, '0')
       const mm = String(Number.isFinite(minute) ? minute : 0).padStart(2, '0')
-      const dueAt = new Date(`${day}T${hh}:${mm}:00+08:00`)
+      let dueAt = new Date(`${day}T${hh}:${mm}:00+08:00`)
+      // 时间槽可能跨午夜（如 23:50 下单选 00:10）：拼出的时刻早于当前则加一天
+      if (dueAt.getTime() < Date.now() - 300000) {
+        dueAt = new Date(dueAt.getTime() + 86400000)
+      }
       const created = await apiClient.createOrder({
         merchant_id: draft.merchantId,
         items_summary: draft.item,

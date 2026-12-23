@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Heading } from '@astryxdesign/core/Heading'
 import { HStack } from '@astryxdesign/core/HStack'
 import { VStack } from '@astryxdesign/core/VStack'
@@ -6,10 +6,24 @@ import { TextInput } from '@astryxdesign/core/TextInput'
 import { Button } from '@astryxdesign/core/Button'
 import { Clock3 } from 'lucide-react'
 import {
-  addresses, dueChoices, orderLabel, stageClass, type Order, type Place,
+  addresses, orderLabel, stageClass, type Order, type Place,
 } from './scenario'
 
 type Draft = { shop: string; address: string; item: string; due: string }
+
+/**
+ * 美团式动态送达时间槽：从当前时间起每 10 分钟一档、覆盖未来 2 小时
+ * （北京时区，与后端 due 解析一致）。替代旧的三个固定演示选项。
+ */
+function dueSlotChoices(): string[] {
+  const fmt = new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Shanghai',
+  })
+  const slots: string[] = []
+  const start = Math.ceil(Date.now() / 600000) * 600000 + 10 * 60000
+  for (let i = 0; i < 12; i++) slots.push(fmt.format(new Date(start + i * 600000)))
+  return slots
+}
 
 export function PlaceOrder({ orders, shops, busy, onPlace, onMerchant }: {
   orders: Order[]
@@ -21,7 +35,8 @@ export function PlaceOrder({ orders, shops, busy, onPlace, onMerchant }: {
   }) => Promise<Order | undefined> | Order | undefined
   onMerchant: (shop: string) => void
 }) {
-  const [draft, setDraft] = useState<Draft>({ shop: '', address: '', item: '', due: '' })
+  const dueSlots = useMemo(() => dueSlotChoices(), [])
+  const [draft, setDraft] = useState<Draft>({ shop: '', address: '', item: '', due: dueSlots[2] ?? '' })
   const [error, setError] = useState('')
   const [created, setCreated] = useState<Order>()
   const ready = draft.shop && draft.address && draft.item.trim() && draft.due
@@ -69,7 +84,7 @@ export function PlaceOrder({ orders, shops, busy, onPlace, onMerchant }: {
           onChange={item => setDraft({ ...draft, item })} controlClassName="field" />
         <Choice label="送达地址" options={addresses.map(address => address.name)} value={draft.address}
           onChange={address => setDraft({ ...draft, address })} />
-        <Choice label="要求送达" options={dueChoices} value={draft.due}
+        <Choice label="要求送达" options={dueSlots} value={draft.due}
           onChange={due => setDraft({ ...draft, due })} />
         {error && <p className="form-error" role="alert">{error}</p>}
         <Button label={busy ? '提交中…' : '提交订单'} variant="primary" isDisabled={!!busy || !shops.length}
