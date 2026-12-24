@@ -9,6 +9,7 @@ def clamp01(value: float) -> float:
 from typing import Any, Optional
 
 from app.dispatch.geo import HaversineDistanceProvider
+import os
 from app.models.enums import OrderStatus
 from app.models.order import Order
 from app.schemas.order import OrderRead
@@ -17,7 +18,7 @@ from app.schemas.order import OrderRead
 
 
 # 仿真速度（米/分钟）：与 GA 速度模型同口径，骑手沿真实路线恒速移动
-RIDER_SPEED_M_PER_MIN = 350.0
+RIDER_SPEED_M_PER_MIN = float(os.environ.get("RIDER_SPEED_M_PER_MIN", "350"))  # 演示加速开关：调大速度压缩录像时长
 
 
 def delivery_distance_so_far_m(order: Order, now: datetime) -> Optional[float]:

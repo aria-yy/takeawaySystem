@@ -175,8 +175,8 @@ function AMapView({ order, fleet, riders, places, progress, overlayKey, onSelect
       // 保证「点哪个订单就看得到哪条路线」
       const focus = selectedOverlays.length ? selectedOverlays : undefined
       map.setFitView(focus, false, [80, 80, 80, 80])
-      // 适配后过于宏观时会没有地名标注（z13 以下几乎无标注），钳到 14 保证可读
-      if (map.getZoom() < 14) map.setZoom(14)
+      // 适配后过于宏观时会没有地名标注（z14 以下标注稀疏），钳到 15 保证可读
+      if (map.getZoom() < 15) map.setZoom(15)
     }
     // 点击透传：选中其它骑手订单
     const host = hostRef.current
@@ -323,9 +323,12 @@ export function DispatchMap({ order, fleet, riders = [], places = [], onSelect, 
     return () => cancelAnimationFrame(frame)
   }, [wide])
 
-  const position = pointAlong(route, progress)
+  // 展示进度：回放时用回放进度；闲置时跟随服务器实时进度（轮询更新），
+  // 骑手 marker 在地图上连续移动而非停在旧值
+  const displayProgress = playback === 'idle' ? Math.max(order.progress || 0, 0.04) : progress
+  const position = pointAlong(route, displayProgress)
   const focus = order.rider || playback !== 'idle' ? position : pointAlong(route, 0.5)
-  const direction = pointAlong(route, Math.min(1, progress + 0.01))
+  const direction = pointAlong(route, Math.min(1, displayProgress + 0.01))
   const heading = Math.atan2(direction[1] - position[1], direction[0] - position[0])
   const others = fleet.filter(item => item.rider && item.id !== order.id && isDeliveringStage(item.stage))
   const idleRiders = riders.filter(rider =>
@@ -346,7 +349,7 @@ export function DispatchMap({ order, fleet, riders = [], places = [], onSelect, 
             <AtlasLayer
               order={order} route={route} places={placesAtlas(places)}
               others={others} wide={wide} gridOn={gridOn} zoom={zoom} focus={focus}
-              fleetTick={fleetTick} progress={progress} position={position} heading={heading}
+              fleetTick={fleetTick} progress={displayProgress} position={position} heading={heading}
               playback={playback} onSelect={onSelect} idleRiders={idleRiders}
             />
             <p className="banner map-degrade" role="status">
@@ -356,7 +359,7 @@ export function DispatchMap({ order, fleet, riders = [], places = [], onSelect, 
         ) : (
           <AMapView
             order={order} fleet={fleet} riders={riders} places={places}
-            progress={progress} overlayKey={overlayKey}
+            progress={displayProgress} overlayKey={overlayKey}
             onSelect={onSelect} onFailed={() => setAmapFailed(true)}
           />
         )
@@ -364,7 +367,7 @@ export function DispatchMap({ order, fleet, riders = [], places = [], onSelect, 
         <AtlasLayer
           order={order} route={route} places={placesAtlas(places)}
           others={others} wide={wide} gridOn={gridOn} zoom={zoom} focus={focus}
-          fleetTick={fleetTick} progress={progress} position={position} heading={heading}
+          fleetTick={fleetTick} progress={displayProgress} position={position} heading={heading}
           playback={playback} onSelect={onSelect} idleRiders={idleRiders}
         />
       )}
