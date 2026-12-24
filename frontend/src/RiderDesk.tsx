@@ -5,10 +5,12 @@ import { VStack } from '@astryxdesign/core/VStack'
 import { Button } from '@astryxdesign/core/Button'
 import { isDeliveringStage, orderLabel, type Order, type Rider } from './scenario'
 
-export function RiderDesk({ orders, riders, onRoute }: {
+export function RiderDesk({ orders, riders, onRoute, onPickup }: {
   orders: Order[]
   riders: Rider[]
   onRoute: (order: Order) => void
+  /** 骑手确认已到店取餐（取餐中 → 配送中） */
+  onPickup: (id: number) => void
 }) {
   const [picked, setPicked] = useState(riders[0]?.name ?? '')
   const name = riders.some(rider => rider.name === picked) ? picked : (riders[0]?.name ?? '')
@@ -58,6 +60,12 @@ export function RiderDesk({ orders, riders, onRoute }: {
               <strong>{index + 1}. {stop.title}</strong>
               <small>#{orderLabel(stop.order)} · {stop.order.item} · {stop.order.due} 前送达</small>
             </VStack>
+            {stop.kind === '取' && stop.order.stage === '取餐中' && (
+              <HStack align="end" gap={2} className="accept-row">
+                <Button label="已到店取餐" size="sm" variant="primary"
+                  onClick={() => onPickup(stop.order.id)} />
+              </HStack>
+            )}
           </article>
         ))}
         {!stops.length && <p className="lede">{name ? `${name}当前没有在手订单。` : '暂无在手订单。'}</p>}

@@ -525,7 +525,8 @@ export default function App() {
           onAccept={(id, prep) => { void handleAccept(id, prep) }}
           onPickup={(id) => { void handlePickup(id) }}
           onDispatch={(mode) => { void handleAssign(mode as StrategyKey) }} />}
-        {view === '骑手' && <RiderDesk orders={book} riders={fleetRiders} onRoute={showRoute} />}
+        {view === '骑手' && (<RiderDesk orders={book} riders={fleetRiders} onRoute={showRoute}
+          onPickup={(id) => { void handlePickup(id) }} />)}
         {view === '实验' && <ExperimentDesk
           orders={book}
           riders={fleetRiders}
