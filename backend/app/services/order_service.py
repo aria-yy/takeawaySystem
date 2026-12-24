@@ -16,7 +16,7 @@ from app.models.rider import Rider
 from app.dispatch.geo import HaversineDistanceProvider
 from app.schemas.order import OrderCreate, OrderUpdate
 from app.services.dispatch_service import DispatchResult, DispatchService
-from app.services.order_mapper import OrderMapper
+from app.services.order_mapper import OrderMapper, delivery_distance_so_far_m
 
 
 class DuplicateOrderNoError(ValueError):
@@ -249,62 +249,60 @@ class OrderService:
                 select(Order).where(Order.status == OrderStatus.DELIVERING)
             ).all()
         )
-        delivering_rider_ids = [o.rider_id for o in delivering if o.rider_id]
-        delivering_riders = (
-            list(
-                self._session.scalars(
-                    select(Rider).where(Rider.id.in_(delivering_rider_ids))
-                ).all()
-            )
-            if delivering_rider_ids
-            else []
-        )
-        positions = rider_service.live_positions(delivering_riders, now)
-        for order in delivering:
-            pickup_eta = order.pickup_eta_at
-            if pickup_eta is None:
-                # pickup_eta 缺失的存量单：以规定送达时间兜底（届时强制取餐并送达）
-                pickup_eta = order.required_delivery_at
-            if pickup_eta is None:
-                continue
-            if pickup_eta.tzinfo is None:
-                pickup_eta = pickup_eta.replace(tzinfo=timezone.utc)
-            eta_passed = pickup_eta <= now
-            # 地理围栏判定：骑手实时位置距门店 ≤60 米即到店取餐；
-            # ETA 已过作为兜底（位置数据不足时保证链路仍会推进）
-            position = positions.get(order.rider_id or 0)
-            geo_arrived = False
-            if (
-                position is not None
-                and order.pickup_lng is not None
-                and order.pickup_lat is not None
-            ):
-                dist = provider.distance_m(
-                    position, (order.pickup_lng, order.pickup_lat)
-                )
-                geo_arrived = dist <= arrival_radius_m
-            if geo_arrived or eta_passed:
-                order.status = OrderStatus.PICKED_UP
-                order.progress = max(float(order.progress or 0.0), 0.45)
-                changed += 1
-
         picked_up = list(
             self._session.scalars(
                 select(Order).where(Order.status == OrderStatus.PICKED_UP)
             ).all()
         )
         released_riders: set[int] = set()
-        for order in picked_up:
-            eta = order.eta_at
-            if eta is None:
-                # eta 缺失的存量单：以规定送达时间（承诺时限）作为自动送达的
-                # 兜底判定依据，并回写 eta_at 使展示与判定使用同一字段
-                eta = order.required_delivery_at
-            if eta is None:
+        # 距离驱动仿真：骑手沿真实路线恒速行驶，
+        # 到店（剩余 ≤60 米）自动取餐，到顾客（剩余 ≤10 米）自动送达
+        for order in [*delivering, *picked_up]:
+            distance = delivery_distance_so_far_m(order, now)
+            if distance is None:
                 continue
-            if eta.tzinfo is None:
-                eta = eta.replace(tzinfo=timezone.utc)
-            if eta <= now:
+            route = order.route_points or []
+            provider = HaversineDistanceProvider()
+            total = sum(
+                provider.distance_m(
+                    (route[i - 1][0], route[i - 1][1]), (route[i][0], route[i][1])
+                )
+                for i in range(1, len(route))
+            )
+            pickup = (
+                (float(order.pickup_lng), float(order.pickup_lat))
+                if order.pickup_lng is not None and order.pickup_lat is not None
+                else None
+            )
+            leg1 = 0.0
+            if pickup is not None:
+                merchant_idx = min(
+                    range(len(route)),
+                    key=lambda i: provider.distance_m(
+                        (route[i][0], route[i][1]), pickup
+                    ),
+                )
+                leg1 = sum(
+                    provider.distance_m(
+                        (route[i - 1][0], route[i - 1][1]),
+                        (route[i][0], route[i][1]),
+                    )
+                    for i in range(1, merchant_idx + 1)
+                )
+            if (
+                order.status == OrderStatus.DELIVERING
+                and leg1 > 0
+                and distance >= max(0.0, leg1 - 60.0)
+            ):
+                # 地理围栏：骑手已到达门店（剩余 ≤60 米）→ 自动取餐
+                order.status = OrderStatus.PICKED_UP
+                order.progress = max(float(order.progress or 0.0), 0.45)
+                changed += 1
+            elif (
+                order.status == OrderStatus.PICKED_UP
+                and distance >= max(0.0, total - 10.0)
+            ):
+                # 地理围栏：骑手已到达顾客（剩余 ≤10 米）→ 自动送达
                 order.status = OrderStatus.DELIVERED
                 order.progress = 1.0
                 order.eta_at = now

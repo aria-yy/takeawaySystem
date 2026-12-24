@@ -14,65 +14,93 @@ from app.models.order import Order
 from app.schemas.order import OrderRead
 
 
+
+
+# 仿真速度（米/分钟）：与 GA 速度模型同口径，骑手沿真实路线恒速移动
+RIDER_SPEED_M_PER_MIN = 350.0
+
+
+def delivery_distance_so_far_m(order: Order, now: datetime) -> Optional[float]:
+    """仿真核心：骑手沿真实路线已行驶的距离（米）。
+
+    距离 = 总里程 − 剩余里程，剩余里程由 eta（派单时写入的预计送达时刻）
+    与当前时刻差 × 恒定速度得出。eta 缺失时回退到规定送达时间。
+    返回 None 表示无法计算（无路线/无时间字段）。
+    """
+    route = order.route_points or []
+    if len(route) < 2:
+        return None
+    eta = order.eta_at or order.required_delivery_at
+    if eta is None:
+        return None
+    if eta.tzinfo is None:
+        eta = eta.replace(tzinfo=timezone.utc)
+    current = now if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
+    provider = HaversineDistanceProvider()
+    total = sum(
+        provider.distance_m(
+            (route[i - 1][0], route[i - 1][1]), (route[i][0], route[i][1])
+        )
+        for i in range(1, len(route))
+    )
+    if total <= 0:
+        return None
+    remaining_minutes = max(0.0, (eta - current).total_seconds() / 60.0)
+    return min(total, max(0.0, total - remaining_minutes * RIDER_SPEED_M_PER_MIN))
+
+
 class OrderMapper:
     """把持久化订单转成前端可用的 OrderRead。"""
 
     @classmethod
     @classmethod
     def _dynamic_progress(cls, order: Order, now: datetime | None) -> float:
-        """配送订单的实时进度（骑手沿真实路线随时间移动）。
+        """配送订单的实时进度：已行驶距离 / 总里程（距离驱动仿真）。
 
-        - 取餐中（delivering）：进度 = 时间比（created→pickup_eta）× 取餐段里程占比
-        - 已取餐（picked_up）：进度 = 取餐段占比 + 时间比 × 剩余段占比
-        路线为两段折线（骑手起点→门店→顾客），门店顶点取路线中
-        距 pickup 最近的点。数据不足时回退到存储值。
+        取餐中订单的进度不会越过门店顶点（骑手还没取到餐）。
+        无法计算时回退到存储值。
         """
         stored = float(order.progress or 0.0)
         current = now or datetime.now(timezone.utc)
         if current.tzinfo is None:
             current = current.replace(tzinfo=timezone.utc)
-        created = cls._as_utc(order.created_at)
-        route = order.route_points or []
-        if created is None or len(route) < 2:
+        distance = delivery_distance_so_far_m(order, current)
+        if distance is None:
             return stored
+        route = order.route_points or []
         provider = HaversineDistanceProvider()
-        total = provider.distance_m((route[0][0], route[0][1]), (route[-1][0], route[-1][1]))
+        total = sum(
+            provider.distance_m(
+                (route[i - 1][0], route[i - 1][1]), (route[i][0], route[i][1])
+            )
+            for i in range(1, len(route))
+        )
         if total <= 0:
             return stored
-
-        pickup = (order.pickup_lng, order.pickup_lat) if order.pickup_lng is not None else None
-        merchant_idx = 0
-        if pickup and pickup[0] is not None:
-            merchant_idx = min(
-                range(len(route)),
-                key=lambda i: provider.distance_m(
-                    (route[i][0], route[i][1]), (pickup[0], pickup[1])
-                ),
+        frac = min(1.0, distance / total)
+        if order.status == OrderStatus.DELIVERING:
+            # 取餐中：骑手尚未取到餐，进度不越过门店顶点
+            pickup = (
+                (float(order.pickup_lng), float(order.pickup_lat))
+                if order.pickup_lng is not None and order.pickup_lat is not None
+                else None
             )
-        leg1 = provider.distance_m((route[0][0], route[0][1]), (route[merchant_idx][0], route[merchant_idx][1]))
-        frac_merchant = min(0.95, leg1 / total) if total > 0 else 0.5
-
-        eta = cls._as_utc(order.eta_at)
-        pickup_eta = cls._as_utc(order.pickup_eta_at)
-        duration_minutes = order.real_duration_minutes
-
-        if order.status == OrderStatus.DELIVERING and pickup_eta is not None:
-            if pickup_eta <= created:
-                return stored
-            time_frac = (current - created).total_seconds() / (
-                pickup_eta - created
-            ).total_seconds()
-            return round(min(0.9, max(0.05, clamp01(time_frac) * frac_merchant)), 3)
-        if order.status == OrderStatus.PICKED_UP and eta is not None and duration_minutes and duration_minutes > 0:
-            picked_at = eta - timedelta(minutes=duration_minutes)
-            if eta <= picked_at:
-                return stored
-            time_frac = (current - picked_at).total_seconds() / (
-                eta - picked_at
-            ).total_seconds()
-            frac = frac_merchant + clamp01(time_frac) * (1 - frac_merchant)
-            return round(min(0.97, max(0.45, frac)), 3)
-        return stored
+            if pickup is not None:
+                merchant_idx = min(
+                    range(len(route)),
+                    key=lambda i: provider.distance_m(
+                        (route[i][0], route[i][1]), pickup
+                    ),
+                )
+                leg1 = sum(
+                    provider.distance_m(
+                        (route[i - 1][0], route[i - 1][1]),
+                        (route[i][0], route[i][1]),
+                    )
+                    for i in range(1, merchant_idx + 1)
+                )
+                frac = min(frac, leg1 / total * 0.98)
+        return round(min(0.97, max(stored, frac)), 3)
 
     @staticmethod
     def _as_utc(value: datetime | None) -> datetime | None:
