@@ -125,23 +125,12 @@ class DispatchService:
         canonical, assignments, notes, _ = self._plan_pending_core(mode)
         return canonical, assignments, notes
 
-    def _plan_pending_core(
-        self, mode: str = "rules"
-    ) -> tuple[str, list[Assignment], list[str], dict | None]:
-        """规划核心：返回 (mode, assignments, notes, agent_stats)。"""
-        try:
-            canonical = self._normalize_mode(mode)
-        except ValueError:
-            return mode, [], [f"未知策略 {mode!r}，未规划。"], None
-
+    def _prepare_plan_inputs(
+        self, now: datetime
+    ) -> tuple[list[Order], list[Rider], list[PlanOrder], list[PlanRider], list[PlanMerchant]]:
+        """感知输入准备：待派池 + 骑手/商家快照（规划与对比共用）。"""
         pending = self.pending_pool()
         riders = self.active_riders()
-        if not pending:
-            return canonical, [], ["没有待派订单。待接单要先由商家填写出餐时间并接单。"], None
-        if not riders:
-            return canonical, [], ["没有可用骑手。"], None
-
-        now = datetime.now(timezone.utc)
         load, merchant_map = self._sensing_maps(riders)
         plan_orders = [self.to_plan_order(order, now=now) for order in pending]
         plan_riders = [
@@ -168,6 +157,26 @@ class DispatchService:
             )
             for m in self.list_merchants()
         ]
+        return pending, riders, plan_orders, plan_riders, plan_merchants
+
+    def _plan_pending_core(
+        self, mode: str = "rules"
+    ) -> tuple[str, list[Assignment], list[str], dict | None]:
+        """规划核心：返回 (mode, assignments, notes, agent_stats)。"""
+        try:
+            canonical = self._normalize_mode(mode)
+        except ValueError:
+            return mode, [], [f"未知策略 {mode!r}，未规划。"], None
+
+        pending, riders, plan_orders, plan_riders, plan_merchants = (
+            self._prepare_plan_inputs(datetime.now(timezone.utc))
+        )
+        if not pending:
+            return canonical, [], ["没有待派订单。待接单要先由商家填写出餐时间并接单。"], None
+        if not riders:
+            return canonical, [], ["没有可用骑手。"], None
+
+        now = datetime.now(timezone.utc)
         agent_stats: dict | None = None
         # 实时路况系数（一次规划只拉一次态势，90s 缓存）：
         # 决策层注入速度模型（拥堵→骑手变慢→更保守），落地层修正真实耗时与 ETA
@@ -711,6 +720,122 @@ class DispatchService:
         if key not in aliases:
             raise ValueError(key)
         return aliases[key]
+
+    def compare_strategies(self) -> dict:
+        """实验对比：同一批待派订单用三种策略各做一次真实规划（不落库）。
+
+        统一口径回放（骑手恒速 350 m/min × 实时路况系数）计算
+        超时单数、超时率、批次完成跨度与总行驶里程，供实验页一次
+        点击展示三策略的真实差异。
+        """
+        now = datetime.now(timezone.utc)
+        pending, riders, plan_orders, plan_riders, plan_merchants = (
+            self._prepare_plan_inputs(now)
+        )
+        self._traffic_factor = self._routes.traffic_factor(self._traffic_bbox())
+        self._traffic_source = self._routes.last_traffic()[1]
+
+        strategies = []
+        for mode in ("greedy", "rules", "ga"):
+            ga_stats: dict | None = None
+            if mode == "ga":
+                warm = self._build_warm_chromosome(plan_orders, plan_riders)
+                result = GeneticPDPTWSolver(self._genetic_config).solve_detailed(
+                    plan_orders,
+                    plan_riders,
+                    plan_merchants,
+                    mode="ga",
+                    now=now,
+                    warm_chromosome=warm,
+                )
+                assignments = result.assignments
+                ga_stats = result.to_dict()
+            else:
+                planner = self._rules if mode == "rules" else self._greedy
+                assignments = planner.plan(
+                    plan_orders, plan_riders, plan_merchants, mode=mode, now=now
+                )
+            overtime, span_minutes, distance_km = self._replay_metrics(
+                assignments, plan_orders, plan_riders, now
+            )
+            notes = self._assignment_notes(pending, riders, assignments, mode)
+            strategies.append(
+                {
+                    "strategy": mode,
+                    "assigned": len(assignments),
+                    "late_count": overtime,
+                    "overtime_rate": (
+                        round(overtime / len(assignments), 3) if assignments else 0.0
+                    ),
+                    "total_distance_km": round(distance_km, 2),
+                    "total_duration_minutes": round(span_minutes, 1),
+                    "notes": notes[:2],
+                    "agent_stats": ga_stats,
+                }
+            )
+        return {"strategies": strategies, "pending_count": len(pending)}
+
+    def _replay_metrics(
+        self,
+        assignments: Sequence[Assignment],
+        plan_orders: Sequence[PlanOrder],
+        plan_riders: Sequence[PlanRider],
+        now: datetime,
+    ) -> tuple[int, float, float]:
+        """统一口径回放：按骑手恒速走完各自站点序列，统计超时/跨度/里程。
+
+        GA 停靠点带 ETA 时按 ETA 恢复交错路线；规则/贪心按指派顺序逐单 P→D。
+        返回（超时单数, 批次完成跨度分钟, 总行驶里程公里）。
+        """
+        provider = HaversineDistanceProvider()
+        speed = 350.0
+        service_minutes = 1.0
+        order_by_id = {order.id: order for order in plan_orders}
+        rider_pos = {rider.id: rider.position for rider in plan_riders}
+
+        by_rider: dict[int, list[Assignment]] = {}
+        for item in assignments:
+            by_rider.setdefault(item.rider_id, []).append(item)
+
+        overtime = 0
+        finish = now
+        distance_m = 0.0
+        for rider_id, items in by_rider.items():
+            t = now
+            cur = rider_pos.get(rider_id, SZ_CENTER)
+            stops: list[tuple[Assignment, object, object]] = []
+            has_eta = any(
+                stop.eta is not None for item in items for stop in item.route_stops
+            )
+            for item in sorted(items, key=lambda a: a.sequence):
+                for stop in item.route_stops:
+                    stops.append((item, stop, stop.eta))
+            if has_eta:
+                stops.sort(key=lambda s: (s[2] is None, s[2]))
+            for item, stop, _eta in stops:
+                order = order_by_id.get(stop.order_id)
+                target = (stop.lng, stop.lat)
+                travel = provider.distance_m(cur, target) / speed
+                t = t + timedelta(minutes=travel)
+                distance_m += provider.distance_m(cur, target)
+                if stop.kind == "pickup":
+                    ready = order.ready_at if order else None
+                    if ready is not None and ready.tzinfo is None:
+                        ready = ready.replace(tzinfo=timezone.utc)
+                    if ready is not None and t < ready:
+                        t = ready
+                else:
+                    if order is not None and order.due_at is not None:
+                        due = order.due_at
+                        if due.tzinfo is None:
+                            due = due.replace(tzinfo=timezone.utc)
+                        if t > due:
+                            overtime += 1
+                t = t + timedelta(minutes=service_minutes)
+                cur = target
+            finish = max(finish, t)
+        span_minutes = max(0.0, (finish - now).total_seconds() / 60.0)
+        return overtime, span_minutes, distance_m / 1000.0
 
     def _assignment_notes(
         self,

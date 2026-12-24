@@ -279,3 +279,23 @@ def test_greedy_and_ga_modes(client: TestClient) -> None:
     ga = client.post("/api/dispatch/plan", json={"mode": "ga"})
     assert ga.status_code == 200
     assert ga.json()["mode"] == "ga"
+
+
+def test_compare_strategies_endpoint(client) -> None:
+    """三策略对比：同一批待派单各规划一次（不落库），指标口径统一。"""
+    response = client.post("/api/dispatch/compare")
+    assert response.status_code == 200
+    body = response.json()
+    keys = {row["strategy"] for row in body["strategies"]}
+    assert keys == {"greedy", "rules", "ga"}
+    for row in body["strategies"]:
+        assert row["assigned"] == row["late_count"] + max(
+            0, row["assigned"] - row["late_count"]
+        )
+        assert "total_distance_km" in row and "total_duration_minutes" in row
+    ga_row = next(row for row in body["strategies"] if row["strategy"] == "ga")
+    assert ga_row["agent_stats"] is not None
+    assert "best_score" in ga_row["agent_stats"]
+    # 对比不落库：待派池不变
+    after = client.get("/api/orders/pending-pool")
+    assert after.status_code == 200

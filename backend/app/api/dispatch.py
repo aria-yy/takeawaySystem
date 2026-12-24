@@ -50,6 +50,22 @@ class DispatchRunResponse(BaseModel):
     agent_stats: Optional[dict] = None
 
 
+class CompareStrategyOut(BaseModel):
+    strategy: str
+    assigned: int
+    late_count: int
+    overtime_rate: float
+    total_distance_km: float
+    total_duration_minutes: float
+    notes: list[str] = Field(default_factory=list)
+    agent_stats: Optional[dict] = None
+
+
+class DispatchCompareResponse(BaseModel):
+    strategies: list[CompareStrategyOut] = Field(default_factory=list)
+    pending_count: int = 0
+
+
 class DispatchModeOut(BaseModel):
     mode: str
     description: str
@@ -124,6 +140,15 @@ class DispatchRouter:
         ) -> DispatchRunResponse:
             result = self._service(session).replan(trigger=trigger, mode=mode)
             return self._to_response(result)
+
+        @self.router.post("/compare", response_model=DispatchCompareResponse)
+        def compare_strategies(session: Session = Depends(session_dep)) -> DispatchCompareResponse:
+            """同一批待派订单三种策略各做一次真实规划（不落库），统一口径回放指标。"""
+            data = self._service(session).compare_strategies()
+            return DispatchCompareResponse(
+                strategies=[CompareStrategyOut(**row) for row in data["strategies"]],
+                pending_count=data["pending_count"],
+            )
 
         @self.router.post("/refresh-routes", response_model=DispatchRunResponse)
         def refresh_routes(session: Session = Depends(session_dep)) -> DispatchRunResponse:
