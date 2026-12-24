@@ -83,7 +83,11 @@ class RiderRouter:
         service = RiderService(session)
         riders = service.list_riders()
         counts = service.active_order_counts([r.id for r in riders])
-        return [service.to_read(r, counts.get(r.id, 0)) for r in riders]
+        positions = service.live_positions(riders)
+        return [
+            service.to_read(r, counts.get(r.id, 0), positions.get(r.id))
+            for r in riders
+        ]
 
     def create_rider(self, session: Session, payload: RiderCreate) -> RiderRead:
         service = RiderService(session)

@@ -13,6 +13,7 @@ from app.config import AppSettings, get_settings
 from app.models.enums import OrderStatus, RiderStatus
 from app.models.order import Order
 from app.models.rider import Rider
+from app.dispatch.geo import HaversineDistanceProvider
 from app.schemas.order import OrderCreate, OrderUpdate
 from app.services.dispatch_service import DispatchResult, DispatchService
 from app.services.order_mapper import OrderMapper
@@ -225,10 +226,10 @@ class OrderService:
         return self.get_order(order_id), dispatch_result
 
     def advance_auto_states(self) -> int:
-        """仿真时钟：按 ETA 自动推进配送状态（美团式全链路自动流转）。
+        """仿真时钟：按骑手实时位置与 ETA 自动推进配送状态。
 
-        - 取餐中（delivering）：骑手预计到店时刻（pickup_eta_at）已过
-          → 自动变为已取餐（picked_up）；
+        - 取餐中（delivering）：骑手实时位置进入门店地理围栏（≤60 米）
+          → 自动变为已取餐（picked_up）；ETA 已过作为兜底触发；
         - 已取餐（picked_up）：预计送达时刻（eta_at）已过
           → 自动变为已送达（delivered），骑手无在手单时回空闲。
 
@@ -236,19 +237,50 @@ class OrderService:
         """
         now = datetime.now(timezone.utc)
         changed = 0
+        provider = HaversineDistanceProvider()
+        arrival_radius_m = 60.0
+
+        from app.services.rider_service import RiderService
+
+        rider_service = RiderService(self._session)
 
         delivering = list(
             self._session.scalars(
                 select(Order).where(Order.status == OrderStatus.DELIVERING)
             ).all()
         )
+        delivering_rider_ids = [o.rider_id for o in delivering if o.rider_id]
+        delivering_riders = (
+            list(
+                self._session.scalars(
+                    select(Rider).where(Rider.id.in_(delivering_rider_ids))
+                ).all()
+            )
+            if delivering_rider_ids
+            else []
+        )
+        positions = rider_service.live_positions(delivering_riders, now)
         for order in delivering:
             pickup_eta = order.pickup_eta_at
             if pickup_eta is None:
                 continue
             if pickup_eta.tzinfo is None:
                 pickup_eta = pickup_eta.replace(tzinfo=timezone.utc)
-            if pickup_eta <= now:
+            eta_passed = pickup_eta <= now
+            # 地理围栏判定：骑手实时位置距门店 ≤60 米即到店取餐；
+            # ETA 已过作为兜底（位置数据不足时保证链路仍会推进）
+            position = positions.get(order.rider_id or 0)
+            geo_arrived = False
+            if (
+                position is not None
+                and order.pickup_lng is not None
+                and order.pickup_lat is not None
+            ):
+                dist = provider.distance_m(
+                    position, (order.pickup_lng, order.pickup_lat)
+                )
+                geo_arrived = dist <= arrival_radius_m
+            if geo_arrived or eta_passed:
                 order.status = OrderStatus.PICKED_UP
                 order.progress = max(float(order.progress or 0.0), 0.45)
                 changed += 1
