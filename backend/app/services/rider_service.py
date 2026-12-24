@@ -19,7 +19,6 @@ from app.models.enums import OrderStatus, RiderStatus
 from app.models.order import Order
 from app.models.rider import Rider
 from app.schemas.rider import RiderCreate, RiderRead, RiderUpdate
-from app.services.dispatch_service import DispatchResult, DispatchService
 from app.services.order_mapper import OrderMapper
 
 
@@ -56,7 +55,7 @@ class RiderService:
         payload: RiderUpdate,
         *,
         auto_dispatch: bool | None = None,
-    ) -> tuple[Rider | None, Optional[DispatchResult]]:
+    ) -> tuple[Rider | None, None]:
         rider = self.get_rider(rider_id)
         if rider is None:
             return None, None
@@ -69,29 +68,8 @@ class RiderService:
         self._session.commit()
         self._session.refresh(rider)
 
-        status_changed = "status" in data and rider.status != before_status
-        position_changed = (
-            ("lng" in data or "lat" in data)
-            and (rider.lng, rider.lat) != before_pos
-        )
-        # Offline → online or idle again should replan; position drift alone also can.
-        should_replan = status_changed or (
-            position_changed and rider.status != RiderStatus.OFFLINE
-        )
-        dispatch_result: Optional[DispatchResult] = None
-        should = (
-            self._settings.auto_dispatch if auto_dispatch is None else auto_dispatch
-        )
-        if should and should_replan:
-            trigger = "rider_state_change" if status_changed else "rider_position_change"
-            dispatch_result = DispatchService(
-                self._session,
-                auto_apply=True,
-                urgent_within_minutes=self._settings.dispatch_urgent_within_minutes,
-                default_mode=self._settings.dispatch_default_mode,
-            ).replan(trigger=trigger, mode=self._settings.dispatch_default_mode)
-            rider = self.get_rider(rider_id)
-        return rider, dispatch_result
+        # 骑手状态/位置变更不再触发立即派单：派单由仿真时钟的批次窗口统一执行
+        return self.get_rider(rider_id), None
 
     def active_orders(self, rider_id: int) -> list[Order]:
         stmt = (

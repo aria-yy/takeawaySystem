@@ -30,6 +30,10 @@ class AppSettings(BaseSettings):
     auto_dispatch: bool = True
     dispatch_default_mode: str = "rules"
     dispatch_urgent_within_minutes: int = 20
+    # 美团式批次派单窗口：接单后订单在待派池积压至窗口期满，
+    # 由仿真时钟一次性批量派单（攒批让遗传调度一次优化一整批）
+    dispatch_batch_window_seconds: int = 60
+    dispatch_batch_max_pending: int = 10
 
     # 地理坐标（GCJ-02）仿真配置
     map_provider: str = "amap"

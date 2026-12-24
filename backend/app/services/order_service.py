@@ -165,20 +165,9 @@ class OrderService:
         self._session.commit()
         refreshed = self.get_order(order_id)
 
-        should = (
-            self._settings.auto_dispatch if auto_dispatch is None else auto_dispatch
-        )
-        dispatch_result: Optional[DispatchResult] = None
-        if should:
-            dispatch_result = self._dispatch().replan(
-                trigger="new_order",
-                mode=self._settings.dispatch_default_mode,
-            )
-            # auto_dispatch 在同一 session 改写了 rider_id：expire 后重取，
-            # 否则响应快照里 rider_name 还是接单前的旧值（None）
-            self._session.expire(order)
-            refreshed = self.get_order(order_id)
-        return refreshed, dispatch_result
+        # 美团式批次派单：接单只进待派池，由仿真时钟的批次窗口统一派单
+        # （攒批让遗传调度一次优化一整批，也让实验对比有真实对象）
+        return self.get_order(order_id), None
 
     def mark_picked_up(self, order_id: int) -> Order | None:
         """执行跟踪：取餐中订单标记已取餐（进入配送中）。"""
@@ -214,16 +203,7 @@ class OrderService:
         if rider_id is not None:
             self._release_rider_if_idle(rider_id)
 
-        dispatch_result: Optional[DispatchResult] = None
-        should = (
-            self._settings.auto_dispatch if auto_dispatch is None else auto_dispatch
-        )
-        if should:
-            dispatch_result = self._dispatch().replan(
-                trigger="rider_state_change",
-                mode=self._settings.dispatch_default_mode,
-            )
-        return self.get_order(order_id), dispatch_result
+        return self.get_order(order_id), None
 
     def advance_auto_states(self) -> int:
         """仿真时钟：按骑手实时位置与 ETA 自动推进配送状态。
@@ -339,16 +319,7 @@ class OrderService:
         if was_delivering and rider_id is not None:
             rider_freed = self._release_rider_if_idle(rider_id)
 
-        dispatch_result: Optional[DispatchResult] = None
-        should = (
-            self._settings.auto_dispatch if auto_dispatch is None else auto_dispatch
-        )
-        if should and rider_freed:
-            dispatch_result = self._dispatch().replan(
-                trigger="rider_state_change",
-                mode=self._settings.dispatch_default_mode,
-            )
-        return self.get_order(order_id), dispatch_result
+        return self.get_order(order_id), None
 
     def _release_rider_if_idle(self, rider_id: int) -> bool:
         """If the rider has no remaining delivering orders, mark idle. Returns True if freed."""
