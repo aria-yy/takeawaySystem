@@ -323,6 +323,22 @@ class DispatchService:
                 order.eta_at = item.delivery_eta
             if route_result is None and item.route_stops:
                 order.route_points = [[stop.lng, stop.lat] for stop in item.route_stops]
+            if order.eta_at is None:
+                # ETA 兜底：路线降级（直线）时仍按估算耗时写入明确的 eta_at，
+                # 自动送达判定（advance_auto_states）必须有时间依据，否则
+                # 订单会永远停在已取餐状态
+                est = self._routes.estimate_two_leg_minutes(
+                    (float(rider.lng or SZ_CENTER[0]), float(rider.lat or SZ_CENTER[1])),
+                    self._pickup_point(order),
+                    self._dropoff_point(order),
+                    traffic_factor=self._traffic_factor,
+                )
+                order.eta_at = datetime.now(timezone.utc) + timedelta(minutes=est)
+                if order.pickup_eta_at is None:
+                    # 取餐段约占两段总耗时的四成
+                    order.pickup_eta_at = datetime.now(timezone.utc) + timedelta(
+                        minutes=est * 0.4
+                    )
             rider.status = RiderStatus.DELIVERING
             applied += 1
         self._session.commit()
@@ -347,6 +363,10 @@ class DispatchService:
         order.real_distance_km = round(leg.distance_m / 1000.0, 2)
         order.real_duration_minutes = round(
             leg.duration_s / 60.0 * self._traffic_factor, 1
+        )
+        # 已取餐单刷新剩余段时同步写 eta_at（自动送达的判定依据）
+        order.eta_at = datetime.now(timezone.utc) + timedelta(
+            minutes=order.real_duration_minutes
         )
         summary = self._route_summary
         summary["legs_planned"] += 1

@@ -243,8 +243,8 @@ function RouteControl({ order, onPlay, playback }: {
       {order.pickupEta && (
         <section><small>预计取餐</small><strong>{order.pickupEta}</strong></section>
       )}
-      <section><small>{order.pickupEta ? '预计送达' : order.eta ? '预计送达' : '要求送达'}</small>
-        <strong>{order.pickupEta ? (order.eta ?? order.due) : (order.eta ?? order.due)}</strong></section>
+      <section><small>{order.eta ? '预计送达' : '承诺送达'}</small>
+        <strong>{order.eta ?? order.due}</strong></section>
       <Button
         label={labels[playback]}
         variant="primary" size="lg" icon={playback === 'playing' ? <Pause size={16} /> : <Play size={16} fill="currentColor" />}

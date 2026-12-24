@@ -427,6 +427,26 @@ class AMapRouteService:
             total += _haversine_m((a[0], a[1]), (b[0], b[1]))
         return round(total)
 
+    def estimate_two_leg_minutes(
+        self,
+        origin: LngLat,
+        waypoint: LngLat,
+        destination: LngLat,
+        *,
+        traffic_factor: float = 1.0,
+    ) -> float:
+        """真实路线不可用时的 ETA 估算兜底：Haversine × 道路系数 ÷ 骑手速度。
+
+        与 RouteEvaluator 的速度模型同口径（GeneticConfig.speed_m_per_minute
+        的默认 350 m/min），再乘实时路况系数。供派单写回在路线降级时
+        仍能写入一个明确的 eta_at（自动流转的判定依据）。
+        """
+        base = (
+            _haversine_m(origin, waypoint) + _haversine_m(waypoint, destination)
+        ) * 1.35
+        minutes = base / 350.0
+        return round(minutes * max(1.0, traffic_factor), 1)
+
     @staticmethod
     def _straight(origin: LngLat, destination: LngLat, source: str) -> RoutePlanResult:
         """直线降级：两端点折线，保底流程可用。"""

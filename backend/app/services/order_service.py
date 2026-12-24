@@ -263,6 +263,9 @@ class OrderService:
         for order in delivering:
             pickup_eta = order.pickup_eta_at
             if pickup_eta is None:
+                # pickup_eta 缺失的存量单：以规定送达时间兜底（届时强制取餐并送达）
+                pickup_eta = order.required_delivery_at
+            if pickup_eta is None:
                 continue
             if pickup_eta.tzinfo is None:
                 pickup_eta = pickup_eta.replace(tzinfo=timezone.utc)
@@ -293,6 +296,10 @@ class OrderService:
         released_riders: set[int] = set()
         for order in picked_up:
             eta = order.eta_at
+            if eta is None:
+                # eta 缺失的存量单：以规定送达时间（承诺时限）作为自动送达的
+                # 兜底判定依据，并回写 eta_at 使展示与判定使用同一字段
+                eta = order.required_delivery_at
             if eta is None:
                 continue
             if eta.tzinfo is None:

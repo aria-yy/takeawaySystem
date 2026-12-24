@@ -176,6 +176,7 @@ def test_dispatch_falls_back_without_key(monkeypatch: pytest.MonkeyPatch) -> Non
         progress = 0.0
         eta_at = None
         route_points = None
+        pickup_eta_at = None
         pickup_lng = 114.05
         pickup_lat = 22.53
         dropoff_lng = 114.06
@@ -232,6 +233,7 @@ def test_apply_with_key_sets_real_stats_and_summary() -> None:
         progress = 0.0
         eta_at = None
         route_points = None
+        pickup_eta_at = None
         pickup_lng = 114.05
         pickup_lat = 22.53
         dropoff_lng = 114.062
