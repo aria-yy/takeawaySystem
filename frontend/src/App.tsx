@@ -113,7 +113,6 @@ export default function App() {
     notes: string[]
     source: '实测' | '干跑' | '占位'
   }>>>({})
-  const [simApiNote, setSimApiNote] = useState('')
 
   const dispatchable = book.filter(order => order.stage !== '待接单' && order.stage !== '已送达')
   const matches = dispatchable.filter(order =>
@@ -126,11 +125,10 @@ export default function App() {
   const refreshApi = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
     try {
-      const [orders, merchants, riders, simState] = await Promise.all([
+      const [orders, merchants, riders] = await Promise.all([
         apiClient.listOrders(),
         apiClient.listMerchants(),
         apiClient.listRiders(),
-        apiClient.getSimulationState().catch(() => null),
       ])
       // 切换到仿真后，忽略仍在飞行中的 API 响应，避免覆盖本地样例。
       const mapped = mapApiOrders(orders)
@@ -142,14 +140,6 @@ export default function App() {
       })))
       setFleetRiders(riders.map(mapApiRider))
       setLoadError('')
-      // Stream C `/api/simulation/status`：种子 + 福田包围盒；未就绪则静默
-      setSimApiNote(simState
-        ? [
-            `仿真种子 ${simState.seed ?? '—'}`,
-            simState.map ? `福田 bbox ${simState.map.min_lng}~${simState.map.max_lng}°E` : null,
-            simState.order_count != null ? `${simState.order_count} 单` : null,
-          ].filter(Boolean).join(' · ')
-        : '')
       setSelectedId(current => {
         if (current && mapped.some(order => order.id === current)) return current
         return mapped.find(order => order.stage !== '待接单')?.id ?? mapped[0]?.id
@@ -374,9 +364,6 @@ export default function App() {
             ))}
           </nav>}
           <HStack gap={4} align="center" className="tools">
-            <small className="sim">
-              {simApiNote || '对接 FastAPI'}
-            </small>
             <Button label={wide ? '退出大屏' : '调度大屏'} variant="primary"
               icon={wide ? <Minimize size={16} /> : <Maximize size={16} />}
               onClick={() => {
