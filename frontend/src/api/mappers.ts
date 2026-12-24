@@ -6,7 +6,7 @@ const statusToStage: Record<ApiOrderStatus, Stage | null> = {
   pending_dispatch: '待派单',
   delivering: '取餐中',
   picked_up: '配送中',
-  delivered: null,
+  delivered: '已送达',
   cancelled: null,
 }
 

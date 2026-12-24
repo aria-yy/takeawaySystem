@@ -453,3 +453,4 @@ body,
   0% { transform: scale(.55); opacity: .9; }
   100% { transform: scale(1.55); opacity: 0; }
 }
+.stage.done { color: #64748b; background: #f1f5f9; }

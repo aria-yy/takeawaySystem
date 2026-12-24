@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 
@@ -57,7 +58,23 @@ class TakeawayApplication:
                         service.refresh_real_routes()
                 except Exception:
                     pass
+
+            # 仿真时钟：每 10 秒按 ETA 自动推进配送状态
+            # （取餐中→已取餐→已送达），驱动全自动演示链路
+            async def _simulation_ticker() -> None:
+                from app.services.order_service import OrderService
+
+                while True:
+                    await asyncio.sleep(10)
+                    try:
+                        with database.session_factory() as tick_session:
+                            OrderService(tick_session).advance_auto_states()
+                    except Exception:
+                        pass  # 仿真推进失败静默重试，不影响 API
+
+            ticker_task = asyncio.create_task(_simulation_ticker())
             yield
+            ticker_task.cancel()
 
         app = FastAPI(
             title=settings.app_name,

@@ -1,7 +1,7 @@
 export type Point = [number, number]
 
 // A single simulated snapshot. Route coordinates share the atlas's 1000 × 800 viewBox.
-export type Stage = '待接单' | '待派单' | '取餐中' | '配送中'
+export type Stage = '待接单' | '待派单' | '取餐中' | '配送中' | '已送达'
 
 export type Order = {
   id: number
@@ -191,9 +191,11 @@ export function stageClass(stage: Stage) {
     ? 'en-route'
     : stage === '取餐中'
       ? 'picking'
-      : stage === '待接单'
-        ? 'incoming'
-        : 'waiting'
+      : stage === '已送达'
+        ? 'done'
+        : stage === '待接单'
+          ? 'incoming'
+          : 'waiting'
 }
 
 export function pointAlong(route: Point[], progress: number): Point {

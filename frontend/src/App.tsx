@@ -133,7 +133,7 @@ export default function App() {
   const modeRef = useRef(mode)
   modeRef.current = mode
 
-  const dispatchable = book.filter(order => order.stage !== '待接单')
+  const dispatchable = book.filter(order => order.stage !== '待接单' && order.stage !== '已送达')
   const matches = dispatchable.filter(order =>
     `#${orderLabel(order)} ${order.shop} ${order.item} ${order.address} ${order.rider ?? ''}`.includes(query.trim()))
   const visible = matches.filter(order =>
@@ -523,7 +523,6 @@ export default function App() {
         {view === '商家' && <MerchantDesk key={merchantShop} orders={book} shops={shopPlaces}
           initialShop={merchantShop} busy={busy}
           onAccept={(id, prep) => { void handleAccept(id, prep) }}
-          onPickup={(id) => { void handlePickup(id) }}
           onDispatch={(mode) => { void handleAssign(mode as StrategyKey) }} />}
         {view === '骑手' && (<RiderDesk orders={book} riders={fleetRiders} onRoute={showRoute}
           onPickup={(id) => { void handlePickup(id) }} />)}

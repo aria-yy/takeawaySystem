@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from app.dispatch.geo import HaversineDistanceProvider
@@ -15,6 +15,30 @@ class OrderMapper:
     """把持久化订单转成前端可用的 OrderRead。"""
 
     @classmethod
+    @classmethod
+    def _dynamic_progress(cls, order: Order, now: datetime | None) -> float:
+        """已取餐订单的实时进度：已配送时长 / 预计配送总时长。
+
+        ETA = 取餐时刻 + 预计配送时长（二者相减得时长，再算已走比例）。
+        非已取餐状态或数据不足时回退到存储值。
+        """
+        stored = float(order.progress or 0.0)
+        if order.status != OrderStatus.PICKED_UP:
+            return stored
+        eta = cls._as_utc(order.eta_at)
+        duration_minutes = order.real_duration_minutes
+        if eta is None or not duration_minutes or duration_minutes <= 0:
+            return stored
+        picked_at = eta - timedelta(minutes=duration_minutes)
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=timezone.utc)
+        total_seconds = duration_minutes * 60
+        elapsed = (current - picked_at).total_seconds()
+        if total_seconds <= 0:
+            return stored
+        return round(min(0.97, max(0.45, elapsed / total_seconds)), 3)
+
     @staticmethod
     def _as_utc(value: datetime | None) -> datetime | None:
         """SQLite 读回的 datetime 丢失 tzinfo：库里统一存 UTC 墙钟，
@@ -45,7 +69,9 @@ class OrderMapper:
             dropoff_lng=order.dropoff_lng,
             dropoff_lat=order.dropoff_lat,
             route_points=route,
-            progress=float(order.progress or 0.0),
+            # 已取餐订单的进度动态计算：骑手位置沿真实路线随时间推进
+            # （前端 5s 轮询即可看到骑手实时移动，无需回放）
+            progress=cls._dynamic_progress(order, now),
             eta_at=cls._as_utc(order.eta_at),
             pickup_eta_at=cls._as_utc(order.pickup_eta_at),
             distance_km=cls._distance_km(route),

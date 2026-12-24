@@ -224,6 +224,63 @@ class OrderService:
             )
         return self.get_order(order_id), dispatch_result
 
+    def advance_auto_states(self) -> int:
+        """仿真时钟：按 ETA 自动推进配送状态（美团式全链路自动流转）。
+
+        - 取餐中（delivering）：骑手预计到店时刻（pickup_eta_at）已过
+          → 自动变为已取餐（picked_up）；
+        - 已取餐（picked_up）：预计送达时刻（eta_at）已过
+          → 自动变为已送达（delivered），骑手无在手单时回空闲。
+
+        由应用 lifespan 的仿真时钟任务每 10 秒调用一次；返回推进的订单数。
+        """
+        now = datetime.now(timezone.utc)
+        changed = 0
+
+        delivering = list(
+            self._session.scalars(
+                select(Order).where(Order.status == OrderStatus.DELIVERING)
+            ).all()
+        )
+        for order in delivering:
+            pickup_eta = order.pickup_eta_at
+            if pickup_eta is None:
+                continue
+            if pickup_eta.tzinfo is None:
+                pickup_eta = pickup_eta.replace(tzinfo=timezone.utc)
+            if pickup_eta <= now:
+                order.status = OrderStatus.PICKED_UP
+                order.progress = max(float(order.progress or 0.0), 0.45)
+                changed += 1
+
+        picked_up = list(
+            self._session.scalars(
+                select(Order).where(Order.status == OrderStatus.PICKED_UP)
+            ).all()
+        )
+        released_riders: set[int] = set()
+        for order in picked_up:
+            eta = order.eta_at
+            if eta is None:
+                continue
+            if eta.tzinfo is None:
+                eta = eta.replace(tzinfo=timezone.utc)
+            if eta <= now:
+                order.status = OrderStatus.DELIVERED
+                order.progress = 1.0
+                order.eta_at = now
+                changed += 1
+                if order.rider_id is not None:
+                    released_riders.add(order.rider_id)
+
+        if changed:
+            self._session.commit()
+        for rider_id in released_riders:
+            self._release_rider_if_idle(rider_id)
+        if released_riders:
+            self._session.commit()
+        return changed
+
     def cancel_order(
         self,
         order_id: int,
