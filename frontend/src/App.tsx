@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Theme } from '@astryxdesign/core/theme'
 import { Heading } from '@astryxdesign/core/Heading'
 import { HStack } from '@astryxdesign/core/HStack'
@@ -19,7 +19,6 @@ import { ExperimentDesk } from './ExperimentDesk'
 import { ApiError, apiClient, mapApiOrders, mapApiRider } from './api'
 import { computeMetrics, type DispatchMetrics } from './metrics'
 import {
-  previewAllStrategies,
   previewGeneticPlaceholder,
   previewGreedy,
   previewRules,
@@ -27,9 +26,6 @@ import {
 } from './strategyCompare'
 import {
   orderLabel,
-  orders as seedOrders,
-  riders as seedRiders,
-  shops as seedShops,
   stageClass,
   isDeliveringStage,
   type Order,
@@ -48,18 +44,7 @@ const views = [
 type View = typeof views[number]['name']
 const filters = ['全部', '配送中', '待派单'] as const
 type Filter = typeof filters[number]
-type DataMode = 'api' | 'sim'
-
-const MODE_KEY = 'takeaway-data-mode'
 const asset = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
-
-function readMode(): DataMode {
-  try {
-    return localStorage.getItem(MODE_KEY) === 'sim' ? 'sim' : 'api'
-  } catch {
-    return 'api'
-  }
-}
 
 function QueueRow({ item, selected, onSelect }: {
   item: Order; selected: boolean; onSelect: () => void
@@ -113,15 +98,14 @@ export default function App() {
   const [wide, setWide] = useState(false)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('全部')
-  const [mode, setMode] = useState<DataMode>(readMode)
-  const [book, setBook] = useState<Order[]>(mode === 'sim' ? seedOrders : [])
-  const [shopPlaces, setShopPlaces] = useState<Place[]>(seedShops)
-  const [fleetRiders, setFleetRiders] = useState<Rider[]>(seedRiders)
-  const [selectedId, setSelectedId] = useState<number | undefined>(seedOrders[0]?.id)
-  const [merchantShop, setMerchantShop] = useState(seedShops[0].name)
+  const [book, setBook] = useState<Order[]>([])
+  const [shopPlaces, setShopPlaces] = useState<Place[]>([])
+  const [fleetRiders, setFleetRiders] = useState<Rider[]>([])
+  const [selectedId, setSelectedId] = useState<number | undefined>(undefined)
+  const [merchantShop, setMerchantShop] = useState('')
   const [ruleNotes, setRuleNotes] = useState<string[]>([])
   const [loadError, setLoadError] = useState('')
-  const [loading, setLoading] = useState(mode === 'api')
+  const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [lastStrategy, setLastStrategy] = useState<StrategyKey | null>(null)
   const [runResults, setRunResults] = useState<Partial<Record<StrategyKey, {
@@ -130,8 +114,6 @@ export default function App() {
     source: '实测' | '干跑' | '占位'
   }>>>({})
   const [simApiNote, setSimApiNote] = useState('')
-  const modeRef = useRef(mode)
-  modeRef.current = mode
 
   const dispatchable = book.filter(order => order.stage !== '待接单' && order.stage !== '已送达')
   const matches = dispatchable.filter(order =>
@@ -151,7 +133,6 @@ export default function App() {
         apiClient.getSimulationState().catch(() => null),
       ])
       // 切换到仿真后，忽略仍在飞行中的 API 响应，避免覆盖本地样例。
-      if (modeRef.current !== 'api') return
       const mapped = mapApiOrders(orders)
       setBook(mapped)
       setShopPlaces(merchants.map(merchant => ({
@@ -178,23 +159,20 @@ export default function App() {
         return merchants[0]?.name ?? current
       })
     } catch (error) {
-      if (modeRef.current !== 'api') return
       const message = error instanceof ApiError
         ? error.detail
         : '无法连接 API。请确认 Docker Compose 已启动，或切换到仿真模式。'
       setLoadError(message)
       if (!silent) setBook([])
     } finally {
-      if (modeRef.current === 'api' && !silent) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    if (mode !== 'api') return
     void refreshApi()
     const timer = window.setInterval(() => { void refreshApi(true) }, 5000)
     return () => window.clearInterval(timer)
-  }, [mode, refreshApi])
+  }, [refreshApi])
 
   useEffect(() => {
     function escape(event: KeyboardEvent) {
@@ -213,53 +191,10 @@ export default function App() {
     if (!options?.keepWide) setWide(false)
   }
 
-  function applySimSnapshot() {
-    setBook(seedOrders)
-    setShopPlaces(seedShops)
-    setFleetRiders(seedRiders)
-    setSelectedId(seedOrders[0]?.id)
-    setMerchantShop(seedShops[0].name)
-    setLoadError('')
-    setLoading(false)
-    setRuleNotes([])
-    setRunResults({})
-    setSimApiNote('')
-  }
-
-  function switchMode(next: DataMode) {
-    if (next === mode) return
-    try {
-      localStorage.setItem(MODE_KEY, next)
-    } catch {
-      /* ignore */
-    }
-    setMode(next)
-    setRuleNotes([])
-    setRunResults({})
-    if (next === 'sim') applySimSnapshot()
-  }
-
   async function handlePlace(draft: {
     shop: string; address: string; item: string; due: string
     point: [number, number]; drop: [number, number]; merchantId?: number
   }) {
-    if (mode === 'sim') {
-      const nextId = Math.max(0, ...book.map(item => item.id)) + 1
-      const order: Order = {
-        id: nextId,
-        orderNo: String(nextId),
-        shop: draft.shop,
-        item: draft.item,
-        address: draft.address,
-        due: draft.due,
-        stage: '待接单',
-        progress: 0,
-        route: [draft.point, draft.drop],
-        km: Math.round(Math.hypot(draft.drop[0] - draft.point[0], draft.drop[1] - draft.point[1]) / 90) / 10,
-      }
-      setBook([order, ...book])
-      return order
-    }
     setBusy(true)
     try {
       // API 模式必须提交 GCJ-02 经纬度：PlaceOrder 的送达点列表来自本地样例
@@ -301,7 +236,6 @@ export default function App() {
         dropoff_lat: geoDrop[1],
         route_points: [draft.point, geoDrop],
       })
-      if (modeRef.current !== 'api') return undefined
       await refreshApi(true)
       return mapApiOrders([created])[0]
     } finally {
@@ -310,18 +244,11 @@ export default function App() {
   }
 
   async function handleAccept(id: number, prep: number) {
-    if (mode === 'sim') {
-      setBook(book.map(order =>
-        order.id === id ? { ...order, stage: '待派单', prep } : order))
-      return
-    }
     setBusy(true)
     try {
       await apiClient.acceptOrder(id, prep)
-      if (modeRef.current !== 'api') return
       await refreshApi(true)
     } catch (error) {
-      if (modeRef.current !== 'api') return
       setLoadError(error instanceof ApiError ? error.detail : '接单失败')
     } finally {
       setBusy(false)
@@ -329,18 +256,11 @@ export default function App() {
   }
 
   async function handlePickup(id: number) {
-    if (mode === 'sim') {
-      setBook(book.map(order =>
-        order.id === id && order.stage === '取餐中' ? { ...order, stage: '配送中' } : order))
-      return
-    }
     setBusy(true)
     try {
       await apiClient.pickupOrder(id)
-      if (modeRef.current !== 'api') return
       await refreshApi(true)
     } catch (error) {
-      if (modeRef.current !== 'api') return
       setLoadError(error instanceof ApiError ? error.detail : '取餐状态更新失败')
     } finally {
       setBusy(false)
@@ -363,22 +283,6 @@ export default function App() {
 
   async function handleAssign(strategy: StrategyKey) {
     setLastStrategy(strategy)
-    if (mode === 'sim') {
-      if (strategy === 'genetic') {
-        const placeholder = previewGeneticPlaceholder(book)
-        setRuleNotes(placeholder.notes)
-        rememberRun(strategy, placeholder.orders, placeholder.notes, '占位')
-        return
-      }
-      // 用 strategyCompare 干跑写回：会估算 eta，指标条/实验卡才有超时率与配送时长
-      const preview = strategy === 'greedy'
-        ? previewGreedy(book, fleetRiders)
-        : previewRules(book, fleetRiders)
-      setBook(preview.orders)
-      setRuleNotes(preview.notes)
-      rememberRun(strategy, preview.orders, preview.notes, '实测', true)
-      return
-    }
     setBusy(true)
     try {
       const result = await apiClient.runDispatch(strategy)
@@ -404,18 +308,6 @@ export default function App() {
   }
 
   async function handleCompare() {
-    if (mode === 'sim') {
-      const previews = previewAllStrategies(book, fleetRiders)
-      setRunResults(Object.fromEntries(
-        previews.map(item => [item.strategy, {
-          metrics: item.metrics,
-          notes: item.notes,
-          source: item.strategy === 'genetic' ? '占位' : '干跑',
-        }]),
-      ))
-      setRuleNotes(previews.flatMap(item => item.notes.slice(0, 1)))
-      return
-    }
     setBusy(true)
     try {
       const remote = await apiClient.compareDispatch()
@@ -482,14 +374,8 @@ export default function App() {
             ))}
           </nav>}
           <HStack gap={4} align="center" className="tools">
-            <HStack gap={1} className="mode-switch" aria-label="数据来源">
-              <button type="button" aria-pressed={mode === 'api'} onClick={() => switchMode('api')}>API</button>
-              <button type="button" aria-pressed={mode === 'sim'} onClick={() => switchMode('sim')}>仿真</button>
-            </HStack>
             <small className="sim">
-              {mode === 'api'
-                ? (simApiNote || '对接 FastAPI')
-                : '本地仿真'}
+              {simApiNote || '对接 FastAPI'}
             </small>
             <Button label={wide ? '退出大屏' : '调度大屏'} variant="primary"
               icon={wide ? <Minimize size={16} /> : <Maximize size={16} />}
@@ -502,14 +388,13 @@ export default function App() {
               }} />
           </HStack>
         </header>
-        {mode === 'api' && loadError && (
+        {loadError && (
           <HStack className="banner error" gap={3} align="center" padding={4}>
             <p role="alert">{loadError}</p>
             <Button label="重试" onClick={() => { void refreshApi() }} />
-            <Button label="改用仿真" onClick={() => switchMode('sim')} />
           </HStack>
         )}
-        {mode === 'api' && loading && !loadError && (
+        {loading && !loadError && (
           <p className="banner">正在从 API 加载订单…</p>
         )}
         {view === '订单' && <OrderDirectory orders={book} onSelect={showRoute} />}
@@ -571,7 +456,6 @@ export default function App() {
             onSelect={item => showRoute(item, { keepWide: wide })}
             wide={wide}
             showMetrics={wide}
-            geoMode={mode === 'api'}
           /> :
             <VStack className="empty-map" align="center" justify="center" gap={3}>
               <Heading level={3}>{loading ? '加载中…' : '暂无配送路线'}</Heading>

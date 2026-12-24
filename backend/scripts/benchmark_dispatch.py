@@ -115,6 +115,7 @@ def replay_assignments(
 
     overtime = 0
     finish = None
+    order_finish: dict[int, float] = {}
     base = OrderGenerator.DEMO_BASE_UTC
     for rider_id, stops in stops_by_rider.items():
         # GA 停靠点带 ETA：按 ETA 恢复真实交错路线；rules/greedy 保持逐单 P→D
@@ -136,13 +137,17 @@ def replay_assignments(
                 t = t + timedelta(minutes=service_minutes)
                 if order.due_at is not None and t > order.due_at:
                     overtime += 1
+                # 每单送达时刻（分钟）：衡量单笔配送耗时
+                order_finish[order_id] = (t - base).total_seconds() / 60.0
             cur = target
         finish = t if finish is None else max(finish, t)
     total_minutes = max(
         0.0,
         (finish - base).total_seconds() / 60.0 if finish is not None else 0.0,
     )
-    return overtime, total_minutes
+    per_order = list(order_finish.values())
+    avg_per_order = round(statistics.mean(per_order), 1) if per_order else 0.0
+    return overtime, total_minutes, avg_per_order
 
 
 def run_benchmark(
@@ -173,12 +178,15 @@ def run_benchmark(
             started = time.perf_counter()
             assignments = planner.plan(orders, riders, mode=name, now=base)
             wall_ms = (time.perf_counter() - started) * 1000.0
-            overtime, total_minutes = replay_assignments(assignments, orders, riders)
+            overtime, total_minutes, avg_per_order = replay_assignments(
+                assignments, orders, riders
+            )
             rows[name].append(
                 {
                     "seed": seed,
                     "overtime": overtime,
                     "total_minutes": total_minutes,
+                    "avg_per_order": avg_per_order,
                     "wall_ms": wall_ms,
                 }
             )
@@ -190,6 +198,9 @@ def run_benchmark(
                 "strategy": name,
                 "avg_overtime": statistics.mean(i["overtime"] for i in items),
                 "avg_total_minutes": statistics.mean(i["total_minutes"] for i in items),
+                "avg_per_order_minutes": statistics.mean(
+                    i["avg_per_order"] for i in items
+                ),
                 "avg_wall_ms": statistics.mean(i["wall_ms"] for i in items),
                 "seeds": seeds,
             }
@@ -202,16 +213,18 @@ def format_markdown(summary: list[dict], *, order_count: int, rider_count: int) 
         "# 调度策略性能对比（benchmark_dispatch）",
         "",
         f"- 实例规模：{order_count} 待派单 × {rider_count} 骑手（深圳福田 GCJ-02 场景）",
-        "- 口径：超时单数（权重 10000）+ 总配送时长（分钟）；GA 预算 2s",
+        "- 口径：批次完成跨度 = 模拟开始到最后一个骑手完成最后一单（makespan）；"
+        "平均每单配送时长 = 各单送达时刻均值。GA 预算 2s",
         "",
-        "| 策略 | 平均超时单数 | 平均总时长(分钟) | 平均耗时(ms) |",
-        "|---|---|---|---|",
+        "| 策略 | 平均超时单数 | 批次完成跨度(分) | 平均每单配送时长(分) | 平均耗时(ms) |",
+        "|---|---|---|---|---|",
     ]
     label = {"rules": "规则保底", "greedy": "贪心基线", "ga": "遗传算法 GA"}
     for row in summary:
         lines.append(
             f"| {label[row['strategy']]} | {row['avg_overtime']:.2f} "
-            f"| {row['avg_total_minutes']:.1f} | {row['avg_wall_ms']:.0f} |"
+            f"| {row['avg_total_minutes']:.1f} "
+            f"| {row['avg_per_order_minutes']:.1f} | {row['avg_wall_ms']:.0f} |"
         )
     return "\n".join(lines) + "\n"
 

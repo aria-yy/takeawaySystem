@@ -273,7 +273,7 @@ function GridLayer() {
   )
 }
 
-export function DispatchMap({ order, fleet, riders = [], places = [], onSelect, wide = false, showMetrics = false, geoMode = false }: {
+export function DispatchMap({ order, fleet, riders = [], places = [], onSelect, wide = false, showMetrics = false }: {
   order: Order
   fleet: Order[]
   riders?: Rider[]
@@ -281,11 +281,9 @@ export function DispatchMap({ order, fleet, riders = [], places = [], onSelect, 
   onSelect: (order: Order) => void
   wide?: boolean
   showMetrics?: boolean
-  /** API 模式传 true：坐标为经纬度，优先渲染高德地图，无 Key/加载失败降级网格投影 */
-  geoMode?: boolean
 }) {
   const orderIsGeo = looksLikeGeo(order.route)
-  const useAmap = geoMode && orderIsGeo
+  const useAmap = orderIsGeo
   const [zoom, setZoom] = useState(1)
   const [progress, setProgress] = useState(order.progress)
   const [playback, setPlayback] = useState<Playback>('idle')
